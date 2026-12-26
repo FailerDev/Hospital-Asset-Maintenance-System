@@ -242,3 +242,11 @@ UPDATE `nav_items` SET `permission_code` = 'report.audit.view|report.audit.manag
 INSERT IGNORE INTO `nav_items` (`id`, `parent_id`, `module`, `label_th`, `icon`, `url`, `permission_code`, `sort_order`, `is_active`) VALUES
 (68, 10, 'inventory', 'โอนวัสดุระหว่างคลัง', 'fa-solid fa-right-left', 'pm/inventory/transfer.php', 'inventory.requisition.issue|inventory.requisition.create', 22, 1),
 (69, 10, 'inventory', 'ตั้งค่าคลังวัสดุ', 'fa-solid fa-warehouse', 'pm/inventory/warehouses.php', 'inventory.material.manage', 45, 1);
+
+-- ===== Asset Lifecycle 2.0 & Inventory 2.0 Modules (Modules A, D, E, F) =====
+INSERT IGNORE INTO `nav_items` (`id`, `parent_id`, `module`, `label_th`, `icon`, `url`, `permission_code`, `sort_order`, `is_active`) VALUES
+(70, 20, 'asset',     'โอนย้ายครุภัณฑ์',              'fa-solid fa-people-carry-box',    'pm/asset/transfer.php',         'asset.asset.view|asset.asset.manage',                       25, 1),
+(71, 20, 'asset',     'ยืม-คืนครุภัณฑ์และ Home-Ward',  'fa-solid fa-hand-holding-medical','pm/asset/loan.php',             'asset.asset.view|asset.asset.manage',                       28, 1),
+(72, 20, 'asset',     'ประกันและสัญญา MA',             'fa-solid fa-shield-halved',       'pm/asset/service_contract.php', 'asset.asset.view|asset.asset.manage',                       35, 1),
+(73, 20, 'asset',     'รถพยาบาล EMS และเชื้อเพลิง',    'fa-solid fa-truck-medical',       'pm/asset/vehicle_ems.php',      'asset.asset.view|asset.asset.manage|repair.repair.create',  40, 1),
+(74, 10, 'inventory', 'ตัดจำหน่ายวัสดุเสื่อมสภาพ',     'fa-solid fa-trash-can-arrow-up',  'pm/inventory/disposal.php',     'inventory.material.view|inventory.material.manage',         42, 1);

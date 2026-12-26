@@ -744,10 +744,15 @@ include __DIR__ . '/../../../src/header.php';
             <?php else: ?>
                 <div class="px-5 py-3 border-b fl-bd flex flex-wrap items-center justify-between gap-2 fl-bg-sunken">
                     <span class="text-xs fl-t-sub">เรียงลำดับความสำคัญตามกลุ่ม VEN (Vital -> Essential -> Non-Essential) และยอดคงเหลือต่ำสุด</span>
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <?php if (can('procurement.request.create') || can('inventory.material.manage')): ?>
+                        <a href="<?php echo h(publicUrl('pm/inventory/disposal?tab=autopr' . ($selectedWhId ? '&warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-primary cc-btn-sm">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> สร้างร่างใบขอซื้ออัตโนมัติ (Auto-PR จจ.)
+                        </a>
+                        <?php endif; ?>
                         <?php if (can('procurement.request.create')): ?>
-                        <a href="<?php echo h(publicUrl('pm/procurement/request')); ?>" class="cc-btn cc-btn-primary cc-btn-sm">
-                            <i class="fa-solid fa-file-circle-plus"></i> สร้างรายงานขอซื้อ
+                        <a href="<?php echo h(publicUrl('pm/procurement/request')); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
+                            <i class="fa-solid fa-file-circle-plus"></i> สร้างรายงานขอซื้อเอง
                         </a>
                         <?php endif; ?>
                         <a href="<?php echo h(publicUrl('pm/inventory/materials?low_stock=1' . ($selectedWhId ? '&switch_wh=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
@@ -891,10 +896,17 @@ include __DIR__ . '/../../../src/header.php';
 
                     <?php if (!empty($queues['expiring_lots'])): ?>
                     <div>
-                        <h4 class="text-sm font-bold fl-t-strong mb-2 flex items-center gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <h4 class="text-sm font-bold fl-t-strong flex items-center gap-2">
                             <i class="fa-solid fa-calendar-xmark" style="color: var(--warn-soft-ink);"></i>
                             ล็อตหมดอายุ / ใกล้หมดอายุตามเกณฑ์เตือนของแต่ละคลัง (<?php echo count($queues['expiring_lots']); ?> ล็อต)
                         </h4>
+                        <?php if (can('inventory.material.manage')): ?>
+                        <a href="<?php echo h(publicUrl('pm/inventory/disposal?tab=dispose' . ($selectedWhId ? '&warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
+                            <i class="fa-solid fa-trash-can-arrow-up"></i> ขอตัดจำหน่ายวัสดุเสื่อมสภาพ (จว.)
+                        </a>
+                        <?php endif; ?>
+                    </div>
                         <div class="fl-table-wrap rounded-xl border fl-bd">
                             <table class="fl-table min-w-[760px]">
                                 <thead>

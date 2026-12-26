@@ -59,39 +59,39 @@ function handleError($error, $context = '') {
 // Asset (ครุภัณฑ์ทุกประเภท) helpers
 // =============================================================================
 
-// รายการ category ที่ระบบรองรับ (slug → label ภาษาไทย — ตามมาตรฐานราชการ)
+// รายการ category ที่ระบบรองรับ (slug -> label ภาษาไทย — ตรงกับ DB/seeds/pm_master.sql)
 function assetCategories() {
     return [
         'computer'         => 'ครุภัณฑ์คอมพิวเตอร์',
         'office'           => 'ครุภัณฑ์สำนักงาน',
         'vehicle'          => 'ครุภัณฑ์ยานพาหนะและขนส่ง',
         'medical'          => 'ครุภัณฑ์การแพทย์',
-        'durable'          => 'ครุภัณฑ์วัสดุคงทน',
-        'structure'        => 'ครุภัณฑ์โครงสร้างประกอบ',
+        'durable'          => 'ครุภัณฑ์งานบ้านงานครัว',
+        'structure'        => 'ครุภัณฑ์โรงงาน',
         'construction'     => 'ครุภัณฑ์ก่อสร้าง',
         'agriculture'      => 'ครุภัณฑ์การเกษตร',
         'electrical_radio' => 'ครุภัณฑ์ไฟฟ้าและวิทยุ',
-        'kitchen'          => 'ครุภัณฑ์งานบ้านงานครัว',
+        'kitchen'          => 'ครุภัณฑ์งานบ้านงานครัว (ครัว)',
         'advertising'      => 'ครุภัณฑ์โฆษณาและเผยแพร่',
-        'other'            => 'ครุภัณฑ์อื่นๆ',
+        'other'            => 'ครุภัณฑ์อื่น ๆ',
     ];
 }
 
 // Meta สำหรับแสดงผล category (color/icon/label) — ใช้กับ badge + filter tabs
 function assetCategoryMeta($category) {
     $map = [
-        'computer'         => ['color' => 'indigo',  'label' => 'ครุภัณฑ์คอมพิวเตอร์',       'icon' => 'fa-display'],
-        'office'           => ['color' => 'slate',   'label' => 'ครุภัณฑ์สำนักงาน',          'icon' => 'fa-briefcase'],
-        'vehicle'          => ['color' => 'sky',     'label' => 'ครุภัณฑ์ยานพาหนะและขนส่ง','icon' => 'fa-truck'],
-        'medical'          => ['color' => 'rose',    'label' => 'ครุภัณฑ์การแพทย์',          'icon' => 'fa-stethoscope'],
-        'durable'          => ['color' => 'amber',   'label' => 'ครุภัณฑ์วัสดุคงทน',         'icon' => 'fa-cube'],
-        'structure'        => ['color' => 'zinc',    'label' => 'ครุภัณฑ์โครงสร้างประกอบ',   'icon' => 'fa-building'],
-        'construction'     => ['color' => 'orange',  'label' => 'ครุภัณฑ์ก่อสร้าง',          'icon' => 'fa-hammer'],
-        'agriculture'      => ['color' => 'emerald', 'label' => 'ครุภัณฑ์การเกษตร',          'icon' => 'fa-tractor'],
-        'electrical_radio' => ['color' => 'blue',    'label' => 'ครุภัณฑ์ไฟฟ้าและวิทยุ',     'icon' => 'fa-tower-broadcast'],
-        'kitchen'          => ['color' => 'pink',    'label' => 'ครุภัณฑ์งานบ้านงานครัว',    'icon' => 'fa-utensils'],
-        'advertising'      => ['color' => 'violet',  'label' => 'ครุภัณฑ์โฆษณาและเผยแพร่',   'icon' => 'fa-bullhorn'],
-        'other'            => ['color' => 'gray',    'label' => 'ครุภัณฑ์อื่นๆ',              'icon' => 'fa-box'],
+        'computer'         => ['color' => 'indigo',  'label' => 'ครุภัณฑ์คอมพิวเตอร์',         'icon' => 'fa-display'],
+        'office'           => ['color' => 'slate',   'label' => 'ครุภัณฑ์สำนักงาน',            'icon' => 'fa-briefcase'],
+        'vehicle'          => ['color' => 'sky',     'label' => 'ครุภัณฑ์ยานพาหนะและขนส่ง',     'icon' => 'fa-truck'],
+        'medical'          => ['color' => 'rose',    'label' => 'ครุภัณฑ์การแพทย์',            'icon' => 'fa-stethoscope'],
+        'durable'          => ['color' => 'amber',   'label' => 'ครุภัณฑ์งานบ้านงานครัว',        'icon' => 'fa-cube'],
+        'structure'        => ['color' => 'zinc',    'label' => 'ครุภัณฑ์โรงงาน',              'icon' => 'fa-building'],
+        'construction'     => ['color' => 'orange',  'label' => 'ครุภัณฑ์ก่อสร้าง',            'icon' => 'fa-hammer'],
+        'agriculture'      => ['color' => 'emerald', 'label' => 'ครุภัณฑ์การเกษตร',            'icon' => 'fa-tractor'],
+        'electrical_radio' => ['color' => 'blue',    'label' => 'ครุภัณฑ์ไฟฟ้าและวิทยุ',        'icon' => 'fa-tower-broadcast'],
+        'kitchen'          => ['color' => 'pink',    'label' => 'ครุภัณฑ์งานบ้านงานครัว (ครัว)', 'icon' => 'fa-utensils'],
+        'advertising'      => ['color' => 'violet',  'label' => 'ครุภัณฑ์โฆษณาและเผยแพร่',       'icon' => 'fa-bullhorn'],
+        'other'            => ['color' => 'gray',    'label' => 'ครุภัณฑ์อื่น ๆ',               'icon' => 'fa-box'],
     ];
     return $map[$category] ?? ['color' => 'slate', 'label' => $category, 'icon' => 'fa-box'];
 }
@@ -412,12 +412,136 @@ function getAssetWithSpecs(PDO $pdo, $id) {
 //              + spec fields ตาม category (cpu, ram, ฯลฯ)
 // คืน asset id ของแถวที่บันทึก
 function saveAssetWithSpecs(PDO $pdo, array $data, $isEdit = false, $assetId = null) {
-    $pdo->beginTransaction();
+    $owns = !$pdo->inTransaction();
+    if ($owns) {
+        $pdo->beginTransaction();
+    }
     try {
-        $assetCols = ['asset_code','name','category','location','responsible_person','department_id','status','fiscal_year','received_date','quantity','price','notes'];
-        $assetVals = [];
-        foreach ($assetCols as $c) {
-            $assetVals[$c] = $data[$c] ?? null;
+        $catSlug = (string)($data['category'] ?? 'other');
+        $catRow = null;
+        try {
+            $catSt = $pdo->prepare("SELECT id, default_life_years, default_salvage_rate FROM asset_categories WHERE code = ? LIMIT 1");
+            $catSt->execute([$catSlug]);
+            $catRow = $catSt->fetch(PDO::FETCH_ASSOC) ?: null;
+        } catch (Throwable $e) {
+            $catRow = null;
+        }
+
+        $existingRow = null;
+        if ($isEdit && $assetId) {
+            $exSt = $pdo->prepare("SELECT * FROM assets WHERE id = ? LIMIT 1");
+            $exSt->execute([(int)$assetId]);
+            $existingRow = $exSt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+
+        $qty = isset($data['quantity']) && (int)$data['quantity'] > 0 ? (int)$data['quantity'] : (int)($existingRow['quantity'] ?? 1);
+        $price = ($data['price'] !== null && $data['price'] !== '') ? round((float)$data['price'], 2) : null;
+        $unitPrice = isset($data['unit_price']) && $data['unit_price'] !== '' && $data['unit_price'] !== null
+            ? round((float)$data['unit_price'], 2)
+            : ($price !== null ? round($price / max(1, $qty), 2) : null);
+
+        $categoryId = !empty($data['category_id'])
+            ? (int)$data['category_id']
+            : (!empty($existingRow['category_id']) ? (int)$existingRow['category_id'] : ($catRow ? (int)$catRow['id'] : null));
+
+        $assetClass = !empty($data['asset_class'])
+            ? (string)$data['asset_class']
+            : (($unitPrice !== null && $unitPrice > 0 && $unitPrice < 10000.0) ? 'low_value' : ($existingRow['asset_class'] ?? 'capital'));
+
+        if (array_key_exists('life_years', $data) && $data['life_years'] !== null && $data['life_years'] !== '') {
+            $lifeYears = max(0, (int)$data['life_years']);
+        } elseif ($isEdit && $existingRow !== null && (int)($existingRow['life_years'] ?? 0) > 0) {
+            $lifeYears = (int)$existingRow['life_years'];
+        } elseif ($assetClass === 'low_value') {
+            $lifeYears = 0;
+        } else {
+            $lifeYears = $catRow ? (int)$catRow['default_life_years'] : 5;
+        }
+
+        if (array_key_exists('salvage_value', $data) && $data['salvage_value'] !== null && $data['salvage_value'] !== '') {
+            $salvageVal = round(max(0.0, (float)$data['salvage_value']), 2);
+        } elseif ($isEdit && $existingRow !== null && (float)($existingRow['salvage_value'] ?? 0) > 0) {
+            $salvageVal = round((float)$existingRow['salvage_value'], 2);
+        } elseif ($assetClass === 'low_value' || $lifeYears === 0) {
+            $salvageVal = 0.00;
+        } else {
+            $rate = $catRow ? (float)$catRow['default_salvage_rate'] : 0.0;
+            $salvageVal = ($rate > 0 && $price !== null && $price > 0) ? round($price * $rate / 100.0, 2) : 1.00;
+        }
+
+        $fyBe = !empty($data['fiscal_year']) ? (int)$data['fiscal_year'] : null;
+        if ($fyBe === null && !empty($data['received_date'])) {
+            $ts = strtotime((string)$data['received_date']);
+            if ($ts) {
+                $yBe = (int)date('Y', $ts) + 543;
+                $fyBe = ((int)date('n', $ts) >= 10) ? ($yBe + 1) : $yBe;
+            }
+        }
+        $fyId = !empty($data['fiscal_year_id']) ? (int)$data['fiscal_year_id'] : ($existingRow['fiscal_year_id'] ?? null);
+        if (!$fyId && $fyBe) {
+            try {
+                $fySt = $pdo->prepare("SELECT id FROM fiscal_years WHERE year_be = ? LIMIT 1");
+                $fySt->execute([$fyBe]);
+                $foundFy = $fySt->fetchColumn();
+                if ($foundFy !== false) {
+                    $fyId = (int)$foundFy;
+                }
+            } catch (Throwable $e) { /* ignore */ }
+        }
+
+        $syncBrand = isset($data['brand']) && trim((string)$data['brand']) !== ''
+            ? trim((string)$data['brand'])
+            : ($existingRow['brand'] ?? null);
+        $syncModel = isset($data['model']) && trim((string)$data['model']) !== ''
+            ? trim((string)$data['model'])
+            : (isset($data['model_number']) && trim((string)$data['model_number']) !== ''
+                ? trim((string)$data['model_number'])
+                : ($existingRow['model'] ?? null));
+
+        $assetCols = [
+            'asset_code','name','category','location','responsible_person','department_id',
+            'status','fiscal_year','fiscal_year_id','received_date','quantity','price',
+            'category_id','life_years','salvage_value','brand','model','notes',
+        ];
+        $extraOptional = ['unit_price','asset_class','risk_level','serial_number','warranty_expiry','funding_source_id','acquisition_type','custodian_user_id','vendor_id','contract_id'];
+        try {
+            $hasUnitPrice = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND COLUMN_NAME = 'unit_price'")->fetchColumn() > 0;
+        } catch (Throwable $e) {
+            $hasUnitPrice = false;
+        }
+
+        $assetVals = [
+            'asset_code'         => $data['asset_code'] ?? null,
+            'name'               => $data['name'] ?? '',
+            'category'           => $catSlug,
+            'location'           => $data['location'] ?? null,
+            'responsible_person' => $data['responsible_person'] ?? '',
+            'department_id'      => $data['department_id'] ?? null,
+            'status'             => $data['status'] ?? 'ใช้งานได้',
+            'fiscal_year'        => $fyBe,
+            'fiscal_year_id'     => $fyId,
+            'received_date'      => $data['received_date'] ?? null,
+            'quantity'           => $qty,
+            'price'              => $price,
+            'category_id'        => $categoryId,
+            'life_years'         => $lifeYears,
+            'salvage_value'      => $salvageVal,
+            'brand'              => $syncBrand,
+            'model'              => $syncModel,
+            'notes'              => $data['notes'] ?? null,
+        ];
+
+        if ($hasUnitPrice) {
+            $assetCols[] = 'unit_price';
+            $assetVals['unit_price'] = $unitPrice;
+            $assetCols[] = 'asset_class';
+            $assetVals['asset_class'] = $assetClass;
+            foreach (['risk_level','serial_number','warranty_expiry','funding_source_id','acquisition_type','custodian_user_id','vendor_id','contract_id'] as $optCol) {
+                if (array_key_exists($optCol, $data)) {
+                    $assetCols[] = $optCol;
+                    $assetVals[$optCol] = ($data[$optCol] === '') ? null : $data[$optCol];
+                }
+            }
         }
 
         if ($isEdit && $assetId) {
@@ -433,12 +557,18 @@ function saveAssetWithSpecs(PDO $pdo, array $data, $isEdit = false, $assetId = n
             $resultId = (int)$pdo->lastInsertId();
         }
 
-        $specTable = assetSpecsTable($data['category'] ?? '');
+        $specTable = assetSpecsTable($catSlug);
         if ($specTable) {
-            $specFields = array_map(fn($f) => $f['name'], assetSpecFields($data['category']));
+            $specFields = array_map(fn($f) => $f['name'], assetSpecFields($catSlug));
             $specVals = [];
             foreach ($specFields as $f) {
                 $v = $data[$f] ?? null;
+                if (($v === null || $v === '') && $f === 'brand' && $syncBrand !== null) {
+                    $v = $syncBrand;
+                }
+                if (($v === null || $v === '') && ($f === 'model' || $f === 'model_number') && $syncModel !== null) {
+                    $v = $syncModel;
+                }
                 if ($v === '') $v = null;
                 $specVals[$f] = $v;
             }
@@ -451,25 +581,43 @@ function saveAssetWithSpecs(PDO $pdo, array $data, $isEdit = false, $assetId = n
             $sstmt->execute(array_merge([$resultId], array_values($specVals)));
         }
 
-        $pdo->commit();
+        if ($owns) {
+            $pdo->commit();
+        }
         return $resultId;
     } catch (Throwable $e) {
-        $pdo->rollBack();
+        if ($owns && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         throw $e;
     }
 }
 
-// แปลงวันที่รูปแบบ พ.ศ. (วว-ดด-ปปปป) → ค.ศ. (yyyy-mm-dd) สำหรับ MySQL DATE
+// แปลงวันที่รูปแบบ พ.ศ. หรือ ค.ศ. (วว-ดด-ปปปป, วว/ดด/ปปปป, yyyy-mm-dd) -> ค.ศ. (yyyy-mm-dd) พร้อมตรวจ checkdate()
 function thaiDateToMysql($d) {
-    if (empty($d)) return null;
-    $d = trim($d);
-    $p = explode('-', $d);
-    if (count($p) !== 3) return null;
-    // ถ้าปี > 2400 ถือว่าเป็น พ.ศ. → แปลงเป็น ค.ศ.
-    if ((int)$p[2] > 2400) return ((int)$p[2] - 543) . '-' . $p[1] . '-' . $p[0];
-    // ถ้าเป็น ค.ศ. อยู่แล้ว (yyyy-mm-dd หรือ dd-mm-yyyy)
-    if (strlen($p[0]) === 4) return $p[0] . '-' . $p[1] . '-' . $p[2];
-    return $p[2] . '-' . $p[1] . '-' . $p[0];
+    if ($d === null) return null;
+    $d = trim((string)$d);
+    if ($d === '') return null;
+    $p = preg_split('/[-\/]/', $d);
+    if (count($p) !== 3 || !ctype_digit($p[0]) || !ctype_digit($p[1]) || !ctype_digit($p[2])) {
+        return null;
+    }
+    if (strlen($p[0]) === 4) {
+        $y = (int)$p[0];
+        $m = (int)$p[1];
+        $day = (int)$p[2];
+    } else {
+        $day = (int)$p[0];
+        $m = (int)$p[1];
+        $y = (int)$p[2];
+    }
+    if ($y > 2400) {
+        $y -= 543;
+    }
+    if ($y < 1900 || $y > 2200 || !checkdate($m, $day, $y)) {
+        return null;
+    }
+    return sprintf('%04d-%02d-%02d', $y, $m, $day);
 }
 
 // CSV import: parse rows ตาม category + insert ผ่าน saveAssetWithSpecs (skip ถ้า asset_code ซ้ำ)
@@ -595,19 +743,26 @@ function importAssetsFromCSV(PDO $pdo, string $filePath, string $category): arra
 }
 
 // Whitelist สถานะการซ่อมที่ระบบรองรับ — ใช้ทั้งใน UI dropdown และ server-side validation
-function repairStatuses() {
-    return ['รอดำเนินการ', 'รับงานแล้ว', 'กำลังซ่อม', 'รออะไหล่', 'ส่งต่อภายนอก', 'ซ่อมเสร็จ'];
+function repairStatuses(bool $includeExtended = true) {
+    $base = ['รอดำเนินการ', 'รับงานแล้ว', 'กำลังซ่อม', 'รออะไหล่', 'ส่งต่อภายนอก', 'รอตรวจรับงาน', 'ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก'];
+    if (!$includeExtended) {
+        return ['รอดำเนินการ', 'รับงานแล้ว', 'กำลังซ่อม', 'รออะไหล่', 'ส่งต่อภายนอก', 'ซ่อมเสร็จ'];
+    }
+    return $base;
 }
 
 // Meta สำหรับแสดงสถานะการซ่อม (สี + label + ไอคอน FA6) — ใช้กับ badge/progress ทั่วระบบ
 function repairStatusMeta($status) {
     $map = [
-        'รอดำเนินการ' => ['color' => 'amber',   'label' => 'รอดำเนินการ', 'icon' => 'fa-clock'],
-        'รับงานแล้ว'  => ['color' => 'sky',     'label' => 'รับงานแล้ว',  'icon' => 'fa-user-check'],
-        'กำลังซ่อม'   => ['color' => 'orange',  'label' => 'กำลังซ่อม',   'icon' => 'fa-screwdriver-wrench'],
-        'รออะไหล่'    => ['color' => 'violet',  'label' => 'รออะไหล่',    'icon' => 'fa-box-open'],
-        'ส่งต่อภายนอก'=> ['color' => 'indigo',  'label' => 'ส่งต่อภายนอก','icon' => 'fa-truck'],
-        'ซ่อมเสร็จ'   => ['color' => 'emerald', 'label' => 'ซ่อมเสร็จ',   'icon' => 'fa-circle-check'],
+        'รอดำเนินการ'  => ['color' => 'amber',   'label' => 'รอดำเนินการ',  'icon' => 'fa-clock'],
+        'รับงานแล้ว'   => ['color' => 'sky',     'label' => 'รับงานแล้ว',   'icon' => 'fa-user-check'],
+        'กำลังซ่อม'    => ['color' => 'orange',  'label' => 'กำลังซ่อม',    'icon' => 'fa-screwdriver-wrench'],
+        'รออะไหล่'     => ['color' => 'violet',  'label' => 'รออะไหล่',     'icon' => 'fa-box-open'],
+        'ส่งต่อภายนอก' => ['color' => 'indigo',  'label' => 'ส่งต่อภายนอก', 'icon' => 'fa-truck'],
+        'รอตรวจรับงาน' => ['color' => 'sky',     'label' => 'รอตรวจรับงาน', 'icon' => 'fa-clipboard-check'],
+        'ซ่อมเสร็จ'    => ['color' => 'emerald', 'label' => 'ซ่อมเสร็จ',    'icon' => 'fa-circle-check'],
+        'ซ่อมไม่ได้'   => ['color' => 'rose',    'label' => 'ซ่อมไม่ได้',   'icon' => 'fa-ban'],
+        'ยกเลิก'       => ['color' => 'slate',   'label' => 'ยกเลิก',       'icon' => 'fa-xmark'],
     ];
     return $map[$status] ?? ['color' => 'slate', 'label' => $status, 'icon' => 'fa-circle-question'];
 }
@@ -813,10 +968,10 @@ function testMophNotifyConnection($clientId = null, $secret = null, $systemKey =
     $systemName = getSetting('hospital_name', 'โรงพยาบาล');
     $department = getSetting('department_name', 'กลุ่มงานสุขภาพดิจิทัล');
     
-    $testMessage = "🔔 ทดสอบการเชื่อมต่อ MOPH Notify สำเร็จ\n\n"
+    $testMessage = "[แจ้งเตือน] ทดสอบการเชื่อมต่อ MOPH Notify สำเร็จ\n\n"
                   . "ระบบ: ระบบจัดการครุภัณฑ์\n"
                   . "เวลาทดสอบ: " . thaiDate(date('Y-m-d H:i:s')) . "\n\n"
-                  . "✅ การตั้งค่า MOPH Notify ทำงานปกติ";
+                  . "[OK] การตั้งค่า MOPH Notify ทำงานปกติ";
     
     // ใช้ฟังก์ชัน sendMophNotify ใหม่
     $result = sendMophNotify($testMessage, $systemKey, $clientId, $secret);
@@ -833,14 +988,8 @@ function testMophNotifyConnection($clientId = null, $secret = null, $systemKey =
 
 // =============================================================================
 // MOPH Notify — Flex Message Builders สำหรับแจ้งซ่อมครุภัณฑ์ (โทนขาวฟ้าพาสเทล Healthcare)
-// อ้างอิงแนวทางจาก E:\line\lineflex.md และ MOPH_FLEX_GUIDE.md
-//   - ใช้ body เป็นหลัก + header/footer ระดับความซับซ้อนปานกลาง (ยืนยันแล้วว่าส่งเข้าห้องได้จริง)
-//   - ปุ่ม footer เป็น action type "uri" เท่านั้น (postback ไม่รองรับ)
-//   - พื้นหลังเป็นสีพาสเทลอ่อน (bg-100) คู่กับตัวหนังสือสีเข้มขึ้น (text-700) ของสีเดียวกัน
-//     เพื่อให้อ่านง่ายโดยไม่ต้องพึ่งตัวหนังสือสีขาวบนพื้นอ่อน (คอนทราสต์ไม่พอ)
 // =============================================================================
 
-// แปลงชื่อสี Tailwind (ใช้ร่วมกับ repairStatusMeta()/repairUrgencyMeta() ในหน้าเว็บ) เป็นคู่สีพาสเทล [bg, text]
 if (!function_exists('mophFlexPastel')) {
 function mophFlexPastel($colorName) {
     $map = [
@@ -859,54 +1008,45 @@ function mophFlexPastel($colorName) {
 
 if (!function_exists('mophFlexUrgencyMeta')) {
 function mophFlexUrgencyMeta($urgency) {
-    $emojis = ['ปกติ' => '🟢', 'ด่วน' => '🟡', 'ด่วนมาก' => '🔴'];
-    $meta   = repairUrgencyMeta($urgency); // ['color','label','icon'] — ใช้ผัง Tailwind เดียวกับหน้าเว็บ
+    $meta   = repairUrgencyMeta($urgency);
     $pastel = mophFlexPastel($meta['color']);
-    $pastel['label'] = ($emojis[$urgency] ?? 'ℹ️') . ' ' . $meta['label'];
+    $pastel['label'] = $meta['label'];
     return $pastel;
 }
 }
 
 if (!function_exists('mophFlexStatusMeta')) {
 function mophFlexStatusMeta($status) {
-    $emojis = [
-        'รอดำเนินการ'  => '⏳',
-        'รับงานแล้ว'   => '👤',
-        'กำลังซ่อม'    => '🔧',
-        'รออะไหล่'     => '📦',
-        'ส่งต่อภายนอก' => '🚚',
-        'ซ่อมเสร็จ'    => '✅',
-    ];
-    $meta   = repairStatusMeta($status); // ['color','label','icon'] — ใช้ผัง Tailwind เดียวกับหน้าเว็บ
+    $meta   = repairStatusMeta($status);
     $pastel = mophFlexPastel($meta['color']);
-    $pastel['label'] = ($emojis[$status] ?? 'ℹ️') . ' ' . $meta['label'];
+    $pastel['label'] = $meta['label'];
     return $pastel;
 }
 }
 
-// แถวข้อมูล: ไอคอน + ป้ายชื่อ + ค่า จัดคอลัมน์เดียวกันทุกแถวเพื่อให้อ่านง่ายบนมือถือ
 if (!function_exists('mophFlexInfoRow')) {
 function mophFlexInfoRow($icon, $label, $value) {
     $value = trim((string)$value);
+    $contents = [];
+    if ($icon !== '') {
+        $contents[] = ['type' => 'text', 'text' => $icon, 'size' => 'sm', 'flex' => 0];
+    }
+    $contents[] = ['type' => 'text', 'text' => $label, 'size' => 'xs', 'color' => '#64748B', 'flex' => 2];
+    $contents[] = ['type' => 'text', 'text' => $value !== '' ? $value : '-', 'size' => 'xs', 'color' => '#0F172A', 'weight' => 'bold', 'flex' => 4, 'wrap' => true];
     return [
         'type' => 'box', 'layout' => 'baseline', 'spacing' => 'sm',
-        'contents' => [
-            ['type' => 'text', 'text' => $icon, 'size' => 'sm', 'flex' => 0],
-            ['type' => 'text', 'text' => $label, 'size' => 'xs', 'color' => '#64748B', 'flex' => 2],
-            ['type' => 'text', 'text' => $value !== '' ? $value : '-', 'size' => 'xs', 'color' => '#0F172A', 'weight' => 'bold', 'flex' => 4, 'wrap' => true],
-        ],
+        'contents' => $contents,
     ];
 }
 }
 
-// Bubble แจ้งซ่อมใหม่ — โทนขาวฟ้า พร้อมปุ่ม "กดรับงานนี้" (uri เข้าระบบตรงรายการ)
 if (!function_exists('buildRepairNewFlexPayload')) {
 function buildRepairNewFlexPayload($repairData, $acceptUrl) {
-    $refNo    = 'R' . str_pad((string)($repairData['id'] ?? 0), 4, '0', STR_PAD_LEFT);
+    $refNo    = !empty($repairData['doc_no']) ? (string)$repairData['doc_no'] : ('R' . str_pad((string)($repairData['id'] ?? 0), 4, '0', STR_PAD_LEFT));
     $hospital = getSetting('hospital_name', 'โรงพยาบาล');
     $urgency  = mophFlexUrgencyMeta($repairData['urgency'] ?? 'ปกติ');
 
-    $altText = "🚨 แจ้งซ่อมครุภัณฑ์ {$refNo} | " . ($repairData['model'] ?? '-')
+    $altText = "[แจ้งซ่อมใหม่] {$refNo} | " . ($repairData['model'] ?? '-')
              . " | ความเร่งด่วน: " . ($repairData['urgency'] ?? '-');
 
     $badges = [
@@ -926,23 +1066,23 @@ function buildRepairNewFlexPayload($repairData, $acceptUrl) {
     ];
 
     $equipmentRows = [
-        mophFlexInfoRow('💻', 'อุปกรณ์', $repairData['model'] ?? '-'),
-        mophFlexInfoRow('🏷️', 'ประเภท', $repairData['asset_category_label'] ?? '-'),
-        mophFlexInfoRow('🔢', 'เลขครุภัณฑ์', $repairData['serial_number'] ?? '-'),
+        mophFlexInfoRow('-', 'อุปกรณ์', $repairData['model'] ?? '-'),
+        mophFlexInfoRow('-', 'ประเภท', $repairData['asset_category_label'] ?? '-'),
+        mophFlexInfoRow('-', 'เลขครุภัณฑ์', $repairData['serial_number'] ?? '-'),
     ];
 
     $reporterRows = [
-        mophFlexInfoRow('👤', 'ผู้แจ้ง', $repairData['staff_name'] ?? '-'),
-        mophFlexInfoRow('🏢', 'แผนก', $repairData['department'] ?? '-'),
-        mophFlexInfoRow('📞', 'เบอร์ติดต่อ', $repairData['contact_phone'] ?? '-'),
-        mophFlexInfoRow('📍', 'สถานที่', $repairData['repair_location'] ?? '-'),
+        mophFlexInfoRow('-', 'ผู้แจ้ง', $repairData['staff_name'] ?? '-'),
+        mophFlexInfoRow('-', 'แผนก', $repairData['department'] ?? '-'),
+        mophFlexInfoRow('-', 'เบอร์ติดต่อ', $repairData['contact_phone'] ?? '-'),
+        mophFlexInfoRow('-', 'สถานที่', $repairData['repair_location'] ?? '-'),
     ];
 
     $problemBox = [
         'type' => 'box', 'layout' => 'vertical', 'backgroundColor' => '#F0F9FF', 'cornerRadius' => 'md',
         'paddingAll' => '10px', 'margin' => 'md',
         'contents' => [
-            ['type' => 'text', 'text' => '📝 รายละเอียดปัญหา', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1'],
+            ['type' => 'text', 'text' => 'รายละเอียดปัญหา', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1'],
             ['type' => 'text', 'text' => trim((string)($repairData['problem_description'] ?? '-')) ?: '-', 'size' => 'xs', 'color' => '#334155', 'wrap' => true, 'margin' => 'xs'],
         ],
     ];
@@ -953,15 +1093,15 @@ function buildRepairNewFlexPayload($repairData, $acceptUrl) {
         'header' => [
             'type' => 'box', 'layout' => 'vertical', 'backgroundColor' => '#E0F2FE', 'paddingAll' => '16px',
             'contents' => [
-                ['type' => 'text', 'text' => '🚨 แจ้งซ่อมครุภัณฑ์ใหม่', 'weight' => 'bold', 'size' => 'md', 'color' => '#0C4A6E'],
-                ['type' => 'text', 'text' => "{$hospital} • " . thaiDate($repairData['created_at'] ?? date('Y-m-d H:i:s')), 'size' => 'xxs', 'color' => '#0369A1', 'margin' => 'xs', 'wrap' => true],
+                ['type' => 'text', 'text' => 'แจ้งซ่อมครุภัณฑ์และสถานที่ใหม่', 'weight' => 'bold', 'size' => 'md', 'color' => '#0C4A6E'],
+                ['type' => 'text', 'text' => "{$hospital} - " . thaiDate($repairData['created_at'] ?? date('Y-m-d H:i:s')), 'size' => 'xxs', 'color' => '#0369A1', 'margin' => 'xs', 'wrap' => true],
             ],
         ],
         'body' => [
             'type' => 'box', 'layout' => 'vertical', 'backgroundColor' => '#FFFFFF', 'paddingAll' => '14px',
             'contents' => array_merge(
                 [$badges, ['type' => 'separator', 'color' => '#DBEAFE', 'margin' => 'md']],
-                [['type' => 'text', 'text' => 'ข้อมูลครุภัณฑ์', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1', 'margin' => 'md']],
+                [['type' => 'text', 'text' => 'ข้อมูลรายการ', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1', 'margin' => 'md']],
                 [['type' => 'box', 'layout' => 'vertical', 'spacing' => 'sm', 'margin' => 'sm', 'contents' => $equipmentRows]],
                 [['type' => 'separator', 'color' => '#DBEAFE', 'margin' => 'md']],
                 [['type' => 'text', 'text' => 'ผู้แจ้งซ่อม', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1', 'margin' => 'md']],
@@ -974,7 +1114,7 @@ function buildRepairNewFlexPayload($repairData, $acceptUrl) {
             'contents' => [
                 [
                     'type' => 'button', 'style' => 'primary', 'color' => '#0284C7', 'height' => 'sm',
-                    'action' => ['type' => 'uri', 'label' => '🔧 กดรับงานนี้', 'uri' => $acceptUrl],
+                    'action' => ['type' => 'uri', 'label' => 'กดรับงานนี้', 'uri' => $acceptUrl],
                 ],
                 ['type' => 'text', 'text' => 'แตะปุ่มด้านบนเพื่อเข้าสู่ระบบและรับเรื่อง', 'size' => 'xxs', 'color' => '#94A3B8', 'align' => 'center', 'margin' => 'sm'],
             ],
@@ -985,30 +1125,28 @@ function buildRepairNewFlexPayload($repairData, $acceptUrl) {
 }
 }
 
-// Bubble แจ้งเปลี่ยนสถานะการซ่อม — โทนขาวฟ้า พร้อมปุ่ม "ดูรายละเอียด" (uri เข้าระบบตรงรายการ)
 if (!function_exists('buildRepairStatusFlexPayload')) {
 function buildRepairStatusFlexPayload($repairData, $oldStatus, $viewUrl) {
-    $refNo    = 'R' . str_pad((string)($repairData['id'] ?? 0), 4, '0', STR_PAD_LEFT);
+    $refNo    = !empty($repairData['doc_no']) ? (string)$repairData['doc_no'] : ('R' . str_pad((string)($repairData['id'] ?? 0), 4, '0', STR_PAD_LEFT));
     $hospital = getSetting('hospital_name', 'โรงพยาบาล');
     $newStatus = $repairData['status'] ?? '';
     $statusMeta = mophFlexStatusMeta($newStatus);
-    $oldMeta = mophFlexStatusMeta($oldStatus);
 
-    $altText = "{$statusMeta['label']} {$refNo} | " . ($repairData['model'] ?? '-') . " | {$oldStatus} → {$newStatus}";
+    $altText = "[{$statusMeta['label']}] {$refNo} | " . ($repairData['model'] ?? '-') . " | {$oldStatus} -> {$newStatus}";
 
     $rows = [
-        mophFlexInfoRow('💻', 'อุปกรณ์', $repairData['model'] ?? '-'),
-        mophFlexInfoRow('👤', 'ผู้แจ้ง', $repairData['staff_name'] ?? '-'),
-        mophFlexInfoRow('🏢', 'แผนก', $repairData['department'] ?? '-'),
+        mophFlexInfoRow('-', 'อุปกรณ์', $repairData['model'] ?? '-'),
+        mophFlexInfoRow('-', 'ผู้แจ้ง', $repairData['staff_name'] ?? '-'),
+        mophFlexInfoRow('-', 'แผนก', $repairData['department'] ?? '-'),
     ];
-    if (!empty($repairData['assigned_to']))     { $rows[] = mophFlexInfoRow('🧑‍🔧', 'ผู้รับงาน', $repairData['assigned_to']); }
-    if (!empty($repairData['external_vendor'])) { $rows[] = mophFlexInfoRow('🏭', 'ผู้ให้บริการภายนอก', $repairData['external_vendor']); }
+    if (!empty($repairData['assigned_to']))     { $rows[] = mophFlexInfoRow('-', 'ผู้รับงาน', $repairData['assigned_to']); }
+    if (!empty($repairData['external_vendor'])) { $rows[] = mophFlexInfoRow('-', 'ผู้ให้บริการภายนอก', $repairData['external_vendor']); }
 
     $statusFlow = [
         'type' => 'box', 'layout' => 'horizontal', 'spacing' => 'sm', 'margin' => 'md', 'alignItems' => 'center',
         'contents' => [
             ['type' => 'text', 'text' => $oldStatus, 'size' => 'xs', 'color' => '#94A3B8', 'flex' => 3, 'align' => 'center', 'wrap' => true],
-            ['type' => 'text', 'text' => '➜', 'size' => 'xs', 'color' => '#CBD5E1', 'flex' => 0],
+            ['type' => 'text', 'text' => '->', 'size' => 'xs', 'color' => '#CBD5E1', 'flex' => 0],
             [
                 'type' => 'box', 'layout' => 'vertical', 'backgroundColor' => $statusMeta['bg'], 'cornerRadius' => 'md',
                 'paddingAll' => '6px', 'flex' => 4,
@@ -1029,7 +1167,7 @@ function buildRepairStatusFlexPayload($repairData, $oldStatus, $viewUrl) {
             'type' => 'box', 'layout' => 'vertical', 'backgroundColor' => '#F0F9FF', 'cornerRadius' => 'md',
             'paddingAll' => '10px', 'margin' => 'md',
             'contents' => [
-                ['type' => 'text', 'text' => '📝 บันทึก', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1'],
+                ['type' => 'text', 'text' => 'บันทึก', 'size' => 'xxs', 'weight' => 'bold', 'color' => '#0369A1'],
                 ['type' => 'text', 'text' => $repairData['repair_notes'], 'size' => 'xs', 'color' => '#334155', 'wrap' => true, 'margin' => 'xs'],
             ],
         ];
@@ -1044,7 +1182,7 @@ function buildRepairStatusFlexPayload($repairData, $oldStatus, $viewUrl) {
             'background' => ['type' => 'linearGradient', 'angle' => '120deg', 'startColor' => '#BAE6FD', 'endColor' => '#F0F9FF'],
             'contents' => [
                 ['type' => 'text', 'text' => 'อัปเดตสถานะการซ่อม', 'weight' => 'bold', 'size' => 'md', 'color' => '#0C4A6E'],
-                ['type' => 'text', 'text' => "{$hospital} • " . thaiDate(date('Y-m-d H:i:s')), 'size' => 'xxs', 'color' => '#0369A1', 'margin' => 'xs', 'wrap' => true],
+                ['type' => 'text', 'text' => "{$hospital} - " . thaiDate(date('Y-m-d H:i:s')), 'size' => 'xxs', 'color' => '#0369A1', 'margin' => 'xs', 'wrap' => true],
             ],
         ],
         'body' => [
@@ -1055,7 +1193,7 @@ function buildRepairStatusFlexPayload($repairData, $oldStatus, $viewUrl) {
             'type' => 'box', 'layout' => 'vertical', 'backgroundColor' => '#F0F9FF', 'paddingAll' => '12px',
             'contents' => [[
                 'type' => 'button', 'style' => 'secondary', 'color' => '#DBEAFE', 'height' => 'sm',
-                'action' => ['type' => 'uri', 'label' => '📋 ดูรายละเอียด', 'uri' => $viewUrl],
+                'action' => ['type' => 'uri', 'label' => 'ดูรายละเอียด', 'uri' => $viewUrl],
             ]],
         ],
     ];
@@ -1064,13 +1202,6 @@ function buildRepairStatusFlexPayload($repairData, $oldStatus, $viewUrl) {
 }
 }
 
-
-/**
- * ฟังก์ชันส่งการแจ้งเตือนแบบครบวงจร
- * รองรับ Telegram และ MOPH Notify เท่านั้น (ไม่ส่ง Email)
- */
-
-// ฟังก์ชันหลักสำหรับส่งการแจ้งเตือนการซ่อม (เฉพาะ Telegram และ MOPH Notify)
 function sendAllRepairNotifications($repairData) {
     $results = [
         'telegram' => false,
@@ -1078,16 +1209,15 @@ function sendAllRepairNotifications($repairData) {
         'messages' => []
     ];
     
-    // 1. ส่งผ่าน Telegram
     $enableTelegram = getSetting('enable_telegram', '0');
     if ($enableTelegram === '1') {
         try {
             $telegramResult = sendRepairNotification($repairData);
             $results['telegram'] = (bool)$telegramResult;
             if ($telegramResult) {
-                $results['messages'][] = 'Telegram: ส่งสำเร็จ ✓';
+                $results['messages'][] = 'Telegram: ส่งสำเร็จ';
             } else {
-                $results['messages'][] = 'Telegram: ส่งไม่สำเร็จ ✗';
+                $results['messages'][] = 'Telegram: ส่งไม่สำเร็จ';
             }
         } catch (Exception $e) {
             $results['messages'][] = 'Telegram: เกิดข้อผิดพลาด - ' . $e->getMessage();
@@ -1095,16 +1225,15 @@ function sendAllRepairNotifications($repairData) {
         }
     }
     
-    // 2. ส่งผ่าน MOPH Notify (Line)
     $enableMoph = getSetting('enable_line_notifications', '0');
     if ($enableMoph === '1') {
         try {
             $mophResult = sendMophNotifyRepair($repairData);
             $results['moph'] = ($mophResult === true);
             if ($mophResult === true) {
-                $results['messages'][] = 'MOPH Line: ส่งสำเร็จ ✓';
+                $results['messages'][] = 'MOPH Line: ส่งสำเร็จ';
             } else {
-                $results['messages'][] = 'MOPH Line: ' . $mophResult . ' ✗';
+                $results['messages'][] = 'MOPH Line: ' . $mophResult;
             }
         } catch (Exception $e) {
             $results['messages'][] = 'MOPH Line: เกิดข้อผิดพลาด - ' . $e->getMessage();
@@ -1112,59 +1241,44 @@ function sendAllRepairNotifications($repairData) {
         }
     }
     
-    // ไม่ส่ง Email
-    
     return $results;
 }
 
-// Escape ข้อความก่อนฝังใน Telegram message ที่ใช้ parse_mode=HTML
-// (Telegram ต้อง escape แค่ & < > — ไม่ escape quote เพราะไม่ใช่ HTML attribute)
 if (!function_exists('tgEscape')) {
     function tgEscape($text) {
         return htmlspecialchars((string)$text, ENT_NOQUOTES, 'UTF-8');
     }
 }
 
-// ฟังก์ชันแจ้งเตือนเมื่อสถานะการซ่อมเปลี่ยน — ส่งผ่าน Telegram + MOPH ตาม setting
-// $repairData คือแถว repairs ที่อัปเดตแล้ว, $oldStatus คือสถานะก่อนเปลี่ยน
 function sendRepairStatusUpdate($repairData, $oldStatus) {
     $results = ['telegram' => false, 'moph' => false, 'messages' => []];
 
-    $statusIcons = [
-        'รอดำเนินการ' => '⏳',
-        'รับงานแล้ว'  => '👤',
-        'กำลังซ่อม'   => '🔧',
-        'รออะไหล่'    => '📦',
-        'ส่งต่อภายนอก'=> '🚚',
-        'ซ่อมเสร็จ'   => '✅',
-    ];
     $newStatus = $repairData['status'] ?? '';
-    $icon = $statusIcons[$newStatus] ?? 'ℹ️';
-    $refNo = 'R' . str_pad($repairData['id'] ?? 0, 4, '0', STR_PAD_LEFT);
+    $refNo = !empty($repairData['doc_no']) ? (string)$repairData['doc_no'] : ('R' . str_pad($repairData['id'] ?? 0, 4, '0', STR_PAD_LEFT));
 
-    $telegramMsg  = "{$icon} <b>อัปเดตสถานะการซ่อม</b>\n\n";
-    $telegramMsg .= "📋 <b>เลขที่:</b> {$refNo}\n";
-    $telegramMsg .= "💻 <b>อุปกรณ์:</b> " . tgEscape($repairData['model'] ?? '-') . "\n";
-    $telegramMsg .= "👤 <b>ผู้แจ้ง:</b> " . tgEscape($repairData['staff_name'] ?? '-') . "\n";
-    $telegramMsg .= "🏢 <b>แผนก:</b> " . tgEscape($repairData['department'] ?? '-') . "\n\n";
-    $telegramMsg .= "<b>สถานะ:</b> {$oldStatus} → <b>{$newStatus}</b>\n";
+    $telegramMsg  = "<b>[อัปเดตสถานะการซ่อม]</b>\n\n";
+    $telegramMsg .= "<b>เลขที่:</b> " . tgEscape($refNo) . "\n";
+    $telegramMsg .= "<b>อุปกรณ์/สถานที่:</b> " . tgEscape($repairData['model'] ?? '-') . "\n";
+    $telegramMsg .= "<b>ผู้แจ้ง:</b> " . tgEscape($repairData['staff_name'] ?? '-') . "\n";
+    $telegramMsg .= "<b>แผนก:</b> " . tgEscape($repairData['department'] ?? '-') . "\n\n";
+    $telegramMsg .= "<b>สถานะ:</b> " . tgEscape($oldStatus) . " -&gt; <b>" . tgEscape($newStatus) . "</b>\n";
     if (!empty($repairData['assigned_to'])) {
-        $telegramMsg .= "🧑‍🔧 <b>ผู้รับงาน:</b> " . tgEscape($repairData['assigned_to']) . "\n";
+        $telegramMsg .= "<b>ผู้รับงาน:</b> " . tgEscape($repairData['assigned_to']) . "\n";
     }
     if (!empty($repairData['external_vendor'])) {
-        $telegramMsg .= "🏭 <b>ผู้ให้บริการภายนอก:</b> " . tgEscape($repairData['external_vendor']) . "\n";
+        $telegramMsg .= "<b>ผู้ให้บริการภายนอก:</b> " . tgEscape($repairData['external_vendor']) . "\n";
     }
     if (!empty($repairData['repair_notes'])) {
-        $telegramMsg .= "📝 <b>บันทึก:</b> " . tgEscape($repairData['repair_notes']) . "\n";
+        $telegramMsg .= "<b>บันทึก:</b> " . tgEscape($repairData['repair_notes']) . "\n";
     }
-    $telegramMsg .= "\n📅 " . thaiDate(date('Y-m-d H:i:s')) . "\n";
-    $telegramMsg .= "🏥 " . getSetting('hospital_name', 'โรงพยาบาล');
+    $telegramMsg .= "\nวันที่: " . thaiDate(date('Y-m-d H:i:s')) . "\n";
+    $telegramMsg .= getSetting('hospital_name', 'โรงพยาบาล');
 
     if (getSetting('enable_telegram', '0') === '1') {
         try {
             $ok = sendTelegramNotification($telegramMsg);
             $results['telegram'] = (bool)$ok;
-            $results['messages'][] = 'Telegram: ' . ($ok ? 'ส่งสำเร็จ ✓' : 'ส่งไม่สำเร็จ ✗');
+            $results['messages'][] = 'Telegram: ' . ($ok ? 'ส่งสำเร็จ' : 'ส่งไม่สำเร็จ');
         } catch (Exception $e) {
             $results['messages'][] = 'Telegram: ' . $e->getMessage();
             error_log("Telegram status-update error: " . $e->getMessage());
@@ -1178,7 +1292,7 @@ function sendRepairStatusUpdate($repairData, $oldStatus) {
             $flexPayload = buildRepairStatusFlexPayload($repairData, $oldStatus, $viewUrl);
             $r = sendMophNotifyPayload($flexPayload, 'knh');
             $results['moph'] = ($r === true);
-            $results['messages'][] = 'MOPH: ' . ($r === true ? 'ส่งสำเร็จ ✓' : $r);
+            $results['messages'][] = 'MOPH: ' . ($r === true ? 'ส่งสำเร็จ' : $r);
         } catch (Exception $e) {
             $results['messages'][] = 'MOPH: ' . $e->getMessage();
             error_log("MOPH status-update error: " . $e->getMessage());
@@ -1188,42 +1302,33 @@ function sendRepairStatusUpdate($repairData, $oldStatus) {
     return $results;
 }
 
-// ฟังก์ชันส่งการแจ้งเตือนการซ่อมผ่าน Telegram (ปรับปรุงรูปแบบข้อความ)
 function sendRepairNotification($repairData) {
-    $urgencyIcons = [
-        'ปกติ' => '🟢',
-        'ด่วน' => '🟡',
-        'ด่วนมาก' => '🔴'
-    ];
+    $refNo = !empty($repairData['doc_no']) ? (string)$repairData['doc_no'] : ('R' . str_pad($repairData['id'], 4, '0', STR_PAD_LEFT));
+    $message = "<b>[แจ้งเตือนการส่งซ่อมใหม่]</b>\n\n";
+    $message .= "<b>เลขที่:</b> " . tgEscape($refNo) . "\n";
+    $message .= "<b>เจ้าหน้าที่:</b> " . tgEscape($repairData['staff_name']) . "\n";
+    $message .= "<b>แผนก:</b> " . tgEscape($repairData['department']) . "\n";
+    $message .= "<b>เบอร์ติดต่อ:</b> " . tgEscape($repairData['contact_phone'] ?: 'ไม่ระบุ') . "\n";
+    $message .= "<b>สถานที่ส่งซ่อม:</b> " . tgEscape($repairData['repair_location']) . "\n\n";
 
-    $urgencyIcon = $urgencyIcons[$repairData['urgency']] ?? '⚪';
+    $message .= "<b>ข้อมูลรายการ:</b>\n";
+    $message .= "- ชื่อ/รุ่น: " . tgEscape($repairData['model']) . "\n";
+    $message .= "- ประเภท: " . tgEscape($repairData['asset_category_label'] ?? '-') . "\n";
+    $message .= "- เลขครุภัณฑ์/รหัสจุด: " . tgEscape($repairData['serial_number']) . "\n\n";
 
-    $message = "🚨 <b>แจ้งเตือนการส่งซ่อมครุภัณฑ์</b>\n\n";
-    $message .= "📋 <b>เลขที่:</b> R" . str_pad($repairData['id'], 4, '0', STR_PAD_LEFT) . "\n";
-    $message .= "👤 <b>เจ้าหน้าที่:</b> " . tgEscape($repairData['staff_name']) . "\n";
-    $message .= "🏢 <b>แผนก:</b> " . tgEscape($repairData['department']) . "\n";
-    $message .= "📞 <b>เบอร์ติดต่อ:</b> " . tgEscape($repairData['contact_phone'] ?: 'ไม่ระบุ') . "\n";
-    $message .= "📍 <b>สถานที่ส่งซ่อม:</b> " . tgEscape($repairData['repair_location']) . "\n\n";
+    $message .= "<b>ความเร่งด่วน:</b> [" . tgEscape($repairData['urgency']) . "]\n";
+    $message .= "<b>วันที่แจ้ง:</b> " . thaiDate($repairData['created_at']) . "\n\n";
 
-    $message .= "💻 <b>ข้อมูลครุภัณฑ์:</b>\n";
-    $message .= "• ชื่อ/รุ่น: " . tgEscape($repairData['model']) . "\n";
-    $message .= "• ประเภท: " . tgEscape($repairData['asset_category_label'] ?? '-') . "\n";
-    $message .= "• เลข ครุภัณฑ์: " . tgEscape($repairData['serial_number']) . "\n\n";
-
-    $message .= "{$urgencyIcon} <b>ความเร่งด่วน:</b> {$repairData['urgency']}\n";
-    $message .= "📅 <b>วันที่แจ้ง:</b> " . thaiDate($repairData['created_at']) . "\n\n";
-
-    $message .= "📝 <b>รายละเอียดปัญหา:</b>\n";
+    $message .= "<b>รายละเอียดปัญหา:</b>\n";
     $message .= tgEscape($repairData['problem_description']) . "\n\n";
 
-    $message .= "━━━━━━━━━━━━━━━━\n";
-    $message .= "🔧 #ส่งซ่อม #{$repairData['urgency']}\n";
-    $message .= "🏥 " . getSetting('hospital_name', 'โรงพยาบาล');
+    $message .= "----------------\n";
+    $message .= "#ส่งซ่อม #" . tgEscape($repairData['urgency']) . "\n";
+    $message .= getSetting('hospital_name', 'โรงพยาบาล');
 
     return sendTelegramNotification($message);
 }
 
-// ฟังก์ชันส่งการแจ้งเตือนผ่าน MOPH Notify — Flex Message โทนขาวฟ้า พร้อมปุ่มกดรับงาน
 function sendMophNotifyRepair($repairData) {
     $baseUrl   = detectBaseUrl();
     $acceptUrl = $baseUrl !== '' ? $baseUrl . '/repair_list.php?status=all&q=' . (int)($repairData['id'] ?? 0) : '';
@@ -1233,13 +1338,11 @@ function sendMophNotifyRepair($repairData) {
     return sendMophNotifyPayload($flexPayload, 'knh');
 }
 
-// ฟังก์ชันส่ง Telegram แบบปรับปรุง (เพิ่ม error handling)
 function sendTelegramNotification($message) {
     $telegramBotToken = getSetting('telegram_bot_token');
     $telegramChatID = getSetting('telegram_chat_id');
     $enableTelegram = getSetting('enable_telegram');
     
-    // ตรวจสอบการเปิดใช้งาน
     if ($enableTelegram !== '1' || empty($telegramBotToken) || empty($telegramChatID)) {
         error_log("Telegram notification disabled or not configured");
         return false;
@@ -1280,7 +1383,6 @@ function sendTelegramNotification($message) {
     return true;
 }
 
-// ฟังก์ชันสำหรับสร้างข้อความสรุปการส่งการแจ้งเตือน
 function formatNotificationResults($results) {
     if (empty($results['messages'])) {
         return "ไม่มีการส่งการแจ้งเตือน";
@@ -1290,23 +1392,22 @@ function formatNotificationResults($results) {
     $successCount = 0;
     
     if ($results['telegram']) {
-        $summary[] = '✅ Telegram';
+        $summary[] = 'Telegram';
         $successCount++;
     }
     
     if ($results['moph']) {
-        $summary[] = '✅ MOPH Line';
+        $summary[] = 'MOPH Line';
         $successCount++;
     }
     
     if ($successCount === 0) {
-        return "❌ ไม่สามารถส่งการแจ้งเตือนได้ทั้งสองช่องทาง";
+        return "ไม่สามารถส่งการแจ้งเตือนได้ทั้งสองช่องทาง";
     }
     
-    return "📨 ส่งการแจ้งเตือนสำเร็จผ่าน: " . implode(', ', $summary);
+    return "ส่งการแจ้งเตือนสำเร็จผ่าน: " . implode(', ', $summary);
 }
 
-// ฟังก์ชันตรวจสอบสถานะการตั้งค่าการแจ้งเตือนทั้งหมด
 function getNotificationStatus() {
     return [
         'telegram' => [
@@ -1322,14 +1423,13 @@ function getNotificationStatus() {
     ];
 }
 
-// ฟังก์ชันแสดงสถานะการแจ้งเตือนแบบ HTML
 function displayNotificationStatus() {
     $status = getNotificationStatus();
     $html = '<div class="notification-status">';
     
     foreach ($status as $key => $info) {
         $statusClass = ($info['enabled'] && $info['configured']) ? 'active' : 'inactive';
-        $statusIcon = ($info['enabled'] && $info['configured']) ? '✓' : '✗';
+        $statusIcon = ($info['enabled'] && $info['configured']) ? '[ON]' : '[OFF]';
         
         $html .= sprintf(
             '<div class="status-item %s">%s %s: %s</div>',

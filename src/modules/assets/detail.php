@@ -134,6 +134,10 @@ function assetRepairCostSummary(int $assetId): array
 {
     global $pdo;
 
+    $assetPriceStmt = $pdo->prepare("SELECT COALESCE(price, 0) FROM `assets` WHERE id = ?");
+    $assetPriceStmt->execute([$assetId]);
+    $assetPrice = bcadd((string)($assetPriceStmt->fetchColumn() ?: '0'), '0', 2);
+
     $totalStmt = $pdo->prepare(
         "SELECT COUNT(*) AS completed_count, COALESCE(SUM(estimated_cost), 0) AS completed_total_cost
          FROM `repairs` WHERE asset_id = ? AND status = 'ซ่อมเสร็จ'"
@@ -142,13 +146,15 @@ function assetRepairCostSummary(int $assetId): array
     $totals = $totalStmt->fetch(PDO::FETCH_ASSOC);
 
     $pendingStmt = $pdo->prepare(
-        "SELECT COUNT(*) FROM `repairs` WHERE asset_id = ? AND status != 'ซ่อมเสร็จ'"
+        "SELECT COUNT(*) FROM `repairs` WHERE asset_id = ? AND status NOT IN ('ซ่อมเสร็จ','ซ่อมไม่ได้','ยกเลิก')"
     );
     $pendingStmt->execute([$assetId]);
     $pendingCount = (int)$pendingStmt->fetchColumn();
 
     $listStmt = $pdo->prepare(
-        "SELECT r.id, r.status, r.problem_description, r.estimated_cost, r.created_at, r.completed_at,
+        "SELECT r.id, r.doc_no, r.status, r.urgency, r.problem_description, r.repair_notes, r.root_cause,
+                r.estimated_cost, r.external_labor_cost, r.external_parts_cost, r.external_vendor,
+                r.is_warranty_claim, r.downtime_start, r.downtime_end, r.created_at, r.completed_at,
                 COALESCE((
                     SELECT SUM((rqi.qty - COALESCE((SELECT SUM(sri.qty) FROM `stock_return_items` sri WHERE sri.requisition_issue_id = rqi.id), 0)) * rqi.unit_cost)
                     FROM `requisitions` req
@@ -161,35 +167,82 @@ function assetRepairCostSummary(int $assetId): array
     $listStmt->execute([$assetId]);
     $repairs = $listStmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $totalPartsCost = '0.00';
+    $totalPartsCost    = '0.00';
+    $totalExternalCost = '0.00';
+    $trueTcoTotal      = '0.00';
+
     foreach ($repairs as &$rp) {
         $rp['actual_parts_cost'] = bcadd((string)($rp['actual_parts_cost'] ?? '0'), '0', 2);
-        $totalPartsCost = bcadd($totalPartsCost, $rp['actual_parts_cost'], 2);
+        $extLabor = bcadd((string)($rp['external_labor_cost'] ?? '0'), '0', 2);
+        $extParts = bcadd((string)($rp['external_parts_cost'] ?? '0'), '0', 2);
+        $extSum   = bcadd($extLabor, $extParts, 2);
+        $estCost  = bcadd((string)($rp['estimated_cost'] ?? '0'), '0', 2);
+
+        // ถ้าระบุค่าจ้าง/อะไหล่ภายนอกแยกแล้ว ใช้ยอดจริง; ถ้าเป็นข้อมูลเก่าที่กรอกแต่ estimated_cost ให้ใช้ estimated_cost แทนเมื่อซ่อมเสร็จ
+        if (bccomp($extSum, '0.00', 2) > 0) {
+            $rp['effective_external_cost'] = $extSum;
+        } elseif ($rp['status'] === 'ซ่อมเสร็จ' && bccomp($rp['actual_parts_cost'], '0.00', 2) === 0 && bccomp($estCost, '0.00', 2) > 0) {
+            $rp['effective_external_cost'] = $estCost;
+        } else {
+            $rp['effective_external_cost'] = '0.00';
+        }
+        $rp['true_repair_cost'] = bcadd($rp['actual_parts_cost'], $rp['effective_external_cost'], 2);
+
+        $totalPartsCost    = bcadd($totalPartsCost, $rp['actual_parts_cost'], 2);
+        $totalExternalCost = bcadd($totalExternalCost, $rp['effective_external_cost'], 2);
+        $trueTcoTotal      = bcadd($trueTcoTotal, $rp['true_repair_cost'], 2);
     }
     unset($rp);
+
+    $berPercent = '0.00';
+    if (bccomp($assetPrice, '0.00', 2) > 0) {
+        $berPercent = bcdiv(bcmul($trueTcoTotal, '100', 4), $assetPrice, 2);
+    }
+    $isLemon = (bccomp($berPercent, '50.00', 2) >= 0) || (count($repairs) >= 5);
 
     return [
         'completed_count'      => (int)$totals['completed_count'],
         'completed_total_cost' => bcadd((string)$totals['completed_total_cost'], '0', 2),
         'actual_parts_cost'    => $totalPartsCost,
+        'external_cost_total'  => $totalExternalCost,
+        'true_tco_total'       => $trueTcoTotal,
+        'asset_price'          => $assetPrice,
+        'ber_percent'          => $berPercent,
+        'is_lemon_candidate'   => $isLemon,
         'pending_count'        => $pendingCount,
         'repairs'              => $repairs,
     ];
 }
 
 /**
- * ครุภัณฑ์หนึ่งชิ้นพร้อมชื่อหมวด/แหล่งเงิน/หน่วยงาน (join เพื่อแสดงผล) หรือ null ถ้าไม่พบ/ถูกลบแล้ว
+ * ครุภัณฑ์หนึ่งชิ้นพร้อมชื่อหมวด/แหล่งเงิน/หน่วยงาน/ผู้ขาย/สัญญา/ผู้ดูแล (join เพื่อแสดงผล) หรือ null ถ้าไม่พบ/ถูกลบแล้ว
  */
 function assetGetFull(int $assetId): ?array
 {
     global $pdo;
 
     $stmt = $pdo->prepare(
-        "SELECT a.*, ac.name_th AS category_name, fs.name_th AS funding_source_name, d.name AS department_name
+        "SELECT a.*,
+                ac.name_th AS category_name,
+                ac.code AS category_code,
+                fs.name_th AS funding_source_name,
+                d.name AS department_name,
+                v.name AS vendor_name,
+                v.phone AS vendor_phone,
+                c.doc_no AS contract_doc_no,
+                c.title AS contract_title,
+                cu.fullname AS custodian_fullname,
+                sc.contract_code AS ma_contract_code,
+                sc.title AS ma_contract_title,
+                sc.end_date AS ma_end_date
          FROM `assets` a
          LEFT JOIN `asset_categories` ac ON ac.id = a.category_id
          LEFT JOIN `funding_sources` fs ON fs.id = a.funding_source_id
          LEFT JOIN `departments` d ON d.id = a.department_id
+         LEFT JOIN `vendors` v ON v.id = a.vendor_id
+         LEFT JOIN `contracts` c ON c.id = a.contract_id
+         LEFT JOIN `users` cu ON cu.id = a.custodian_user_id
+         LEFT JOIN `asset_service_contracts` sc ON sc.id = a.ma_contract_id
          WHERE a.id = ? AND a.deleted_at IS NULL"
     );
     $stmt->execute([$assetId]);

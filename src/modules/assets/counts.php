@@ -272,9 +272,10 @@ function assetCountGet(int $id): ?array
     }
 
     $itemStmt = $pdo->prepare(
-        "SELECT aci.*, a.asset_code, a.name AS asset_name
+        "SELECT aci.*, a.asset_code, a.name AS asset_name, d.name AS expected_department_name
          FROM `asset_count_items` aci
          JOIN `assets` a ON a.id = aci.asset_id
+         LEFT JOIN `departments` d ON d.id = aci.expected_department_id
          WHERE aci.count_id = ?
          ORDER BY a.asset_code"
     );
@@ -282,4 +283,58 @@ function assetCountGet(int $id): ?array
     $count['items'] = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
 
     return $count;
+}
+
+/**
+ * ค้นหารายการตรวจนับภายในรอบด้วยเลขครุภัณฑ์ (asset_code), เลขเครื่อง (serial_number) หรือรหัส asset_id จาก QR Scan
+ */
+function findAssetCountItemByScan(int $countId, string $codeOrId): ?array
+{
+    global $pdo;
+
+    $needle = trim($codeOrId);
+    if ($needle === '') {
+        return null;
+    }
+
+    // รองรับ URL จากสติกเกอร์ QR เช่น .../asset_qr.php?id=123 หรือ .../repair_form.php?asset_id=123
+    if (preg_match('/[?&](?:asset_id|id)=(\d+)/', $needle, $m)) {
+        $needle = $m[1];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT aci.*, a.asset_code, a.name AS asset_name, a.serial_number, d.name AS expected_department_name
+         FROM `asset_count_items` aci
+         JOIN `assets` a ON a.id = aci.asset_id
+         LEFT JOIN `departments` d ON d.id = aci.expected_department_id
+         WHERE aci.count_id = ?
+           AND (a.asset_code = ? OR a.serial_number = ? OR (a.id = ? AND ? REGEXP '^[0-9]+$'))
+         LIMIT 1"
+    );
+    $stmt->execute([$countId, $needle, $needle, ctype_digit($needle) ? (int)$needle : 0, $needle]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    return $row === false ? null : $row;
+}
+
+/**
+ * ดึงรายการครุภัณฑ์ที่ตรวจนับพบว่า 'moved' (ย้ายที่ตั้ง) หรือ 'damaged' (ชำรุด) ในรอบตรวจนับ
+ * เพื่อส่งต่อไปสร้างใบโอนย้ายครุภัณฑ์ (อค.) หรือใบขอจำหน่ายพัสดุได้ทันทีใน 1 คลิก
+ */
+function assetCountMovedVarianceItems(int $countId): array
+{
+    global $pdo;
+
+    $stmt = $pdo->prepare(
+        "SELECT aci.*, a.asset_code, a.name AS asset_name, a.department_id AS current_department_id,
+                a.location AS current_location, a.responsible_person AS current_responsible_person,
+                d.name AS expected_department_name
+         FROM `asset_count_items` aci
+         JOIN `assets` a ON a.id = aci.asset_id
+         LEFT JOIN `departments` d ON d.id = aci.expected_department_id
+         WHERE aci.count_id = ? AND aci.found_status IN ('moved', 'damaged', 'not_found')
+         ORDER BY aci.found_status ASC, a.asset_code ASC"
+    );
+    $stmt->execute([$countId]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }

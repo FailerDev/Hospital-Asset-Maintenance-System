@@ -469,3 +469,12 @@ WHERE r.code = 'technician'
 INSERT IGNORE INTO `page_permissions` (`page`, `permission_code`, `is_public`, `note`) VALUES
 ('pm/inventory/warehouses.php', 'inventory.material.manage', 0, 'ตั้งค่าคลังและสิทธิ์ประจำคลัง'),
 ('pm/inventory/transfer.php',   'inventory.requisition.issue|inventory.requisition.create', 0, 'โอนวัสดุระหว่างคลัง');
+
+-- ===== Asset Lifecycle 2.0, Smart Repair 2.0 & Modules A–F Page Permissions =====
+INSERT IGNORE INTO `page_permissions` (`page`, `permission_code`, `is_public`, `note`) VALUES
+('repair_locations.php',            'repair.repair.manage',                                      0, 'จุดติดตั้งและอาคารสถานที่ QR'),
+('pm/asset/transfer.php',           'asset.asset.view|asset.asset.manage',                       0, 'โอนย้ายครุภัณฑ์ข้ามหน่วยงาน'),
+('pm/asset/loan.php',               'asset.asset.view|asset.asset.manage',                       0, 'ยืม-คืนครุภัณฑ์และอุปกรณ์ Home-Ward'),
+('pm/asset/service_contract.php',   'asset.asset.view|asset.asset.manage',                       0, 'คุมประกันครุภัณฑ์และสัญญา MA'),
+('pm/asset/vehicle_ems.php',        'asset.asset.view|asset.asset.manage|repair.repair.create',  0, 'รถพยาบาลฉุกเฉิน EMS และสมุดคุมเชื้อเพลิง'),
+('pm/inventory/disposal.php',       'inventory.material.view|inventory.material.manage',         0, 'ตัดจำหน่ายวัสดุเสื่อมสภาพและยืม-คืนเวชภัณฑ์');

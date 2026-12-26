@@ -33,18 +33,23 @@ function homeFlattenPmLinks(array $nodes): array
 }
 
 // ลิงก์ระบบแจ้งซ่อม — กรองด้วย can() แยกรายสิทธิ์ให้ตรงกับ page_permissions เสมอ
+$canRepMgrHome = (function_exists('canManageRepairs') && canManageRepairs()) || can('repair.repair.manage');
 $homeRepairLinks = [];
-if (can('repair.repair.manage')) {
-    $homeRepairLinks[] = ['label' => 'รายการส่งซ่อม',   'icon' => 'fa-solid fa-clipboard-list',     'href' => 'repair_list'];
+if ($canRepMgrHome) {
+    $homeRepairLinks[] = ['label' => 'รายการส่งซ่อม',        'icon' => 'fa-solid fa-clipboard-list',        'href' => 'repair_list'];
 }
 if (can('repair.repair.create')) {
-    $homeRepairLinks[] = ['label' => 'แจ้งซ่อม',         'icon' => 'fa-solid fa-screwdriver-wrench', 'href' => 'repair'];
+    $homeRepairLinks[] = ['label' => 'แจ้งซ่อม',              'icon' => 'fa-solid fa-screwdriver-wrench',    'href' => 'repair'];
 }
-if (!can('repair.repair.manage') && can('repair.repair.view_own')) {
-    $homeRepairLinks[] = ['label' => 'รายการของฉัน',     'icon' => 'fa-solid fa-list-check',         'href' => 'my_repairs'];
+if (can('repair.repair.view_own') || can('repair.repair.create')) {
+    $homeRepairLinks[] = ['label' => 'รายการแจ้งซ่อมของฉัน',  'icon' => 'fa-solid fa-list-check',            'href' => 'my_repairs'];
+}
+if ($canRepMgrHome) {
+    $homeRepairLinks[] = ['label' => 'PM และสอบเทียบ HA',     'icon' => 'fa-solid fa-stethoscope',           'href' => 'pm_schedule'];
+    $homeRepairLinks[] = ['label' => 'จุดติดตั้งและอาคาร QR', 'icon' => 'fa-solid fa-building-circle-check', 'href' => 'repair_locations'];
 }
 if (can('report.cost.view')) {
-    $homeRepairLinks[] = ['label' => 'รายงานค่าใช้จ่าย', 'icon' => 'fa-solid fa-coins',              'href' => 'repair_cost_report'];
+    $homeRepairLinks[] = ['label' => 'รายงานค่าใช้จ่าย (TCO)', 'icon' => 'fa-solid fa-coins',                 'href' => 'repair_cost_report'];
 }
 
 $homeQuickLinks = array_merge($homeRepairLinks, homeFlattenPmLinks(navTree($userId)));
@@ -77,6 +82,17 @@ endif;
 $homeSuccess = $_SESSION['success'] ?? null;
 $homeError   = $_SESSION['error'] ?? null;
 unset($_SESSION['success'], $_SESSION['error']);
+
+$myWaitingHandoverCount = 0;
+if (!empty($userId) && (can('repair.repair.view_own') || can('repair.repair.create'))) {
+    try {
+        $whStmt = $pdo->prepare("SELECT COUNT(*) FROM repairs WHERE user_id = ? AND status = 'รอตรวจรับงาน'");
+        $whStmt->execute([(int)$userId]);
+        $myWaitingHandoverCount = (int)$whStmt->fetchColumn();
+    } catch (Throwable $e) {
+        $myWaitingHandoverCount = 0;
+    }
+}
 
 include __DIR__ . '/../src/header.php';
 
@@ -116,6 +132,18 @@ if ($canViewAdminStats) {
 
     <?php if ($homeError): ?>
         <?php echo renderFlash('bad', (string)$homeError); ?>
+    <?php endif; ?>
+
+    <?php if ($myWaitingHandoverCount > 0): ?>
+    <div class="fl-flash fl-flash-info flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3" role="status">
+        <div class="flex items-center gap-2.5">
+            <i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>
+            <span>คุณมีงานซ่อมที่ช่างดำเนินการเสร็จแล้ว <strong class="pm-num"><?php echo number_format($myWaitingHandoverCount); ?></strong> รายการ รอตรวจรับเครื่องคืนและประเมินความพึงพอใจ</span>
+        </div>
+        <a href="my_repairs?status=<?php echo urlencode('รอตรวจรับงาน'); ?>" class="cc-btn cc-btn-primary cc-btn-sm whitespace-nowrap">
+            <i class="fa-solid fa-star text-xs" aria-hidden="true"></i>ตรวจรับงานซ่อม
+        </a>
+    </div>
     <?php endif; ?>
 
     <!-- Welcome Hero Banner -->

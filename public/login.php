@@ -124,7 +124,8 @@ $footerHtml = '© ' . date('Y') . ' ' . htmlspecialchars($hospitalName, ENT_QUOT
     . ' · ' . htmlspecialchars($departmentName, ENT_QUOTES, 'UTF-8');
 
 authLayoutStart('เข้าสู่ระบบ', [
-    'subtitle'   => $systemName . ' — ระบบบริหารครุภัณฑ์และแจ้งซ่อม',
+    'subtitle'   => 'Hospital Asset & Maintenance System',
+    'subtitle2'  => 'ระบบบริหารครุภัณฑ์และแจ้งซ่อม',
     'wide'       => true,
     'footerHtml' => $footerHtml,
 ]);

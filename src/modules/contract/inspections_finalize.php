@@ -29,7 +29,7 @@ require_once __DIR__ . '/inspections.php';
 require_once __DIR__ . '/../inventory/receiving.php';
 require_once __DIR__ . '/../shared/doc_number.php';
 
-function finalizeInspection(int $inspectionId, ?int $userId = null): array
+function finalizeInspection(int $inspectionId, ?int $userId = null, array $options = []): array
 {
     global $pdo;
 
@@ -74,9 +74,9 @@ function finalizeInspection(int $inspectionId, ?int $userId = null): array
                 }
 
                 if ($item['target_type'] === 'asset') {
-                    $targetId = _registerInspectionAsset($item, $inspection, $userId);
+                    $targetId = _registerInspectionAsset($item, $inspection, $userId, $options);
                 } else {
-                    $targetId = _registerInspectionMaterial($item, $inspection, $docNo, $userId);
+                    $targetId = _registerInspectionMaterial($item, $inspection, $docNo, $userId, $options);
                 }
 
                 $upd = $pdo->prepare(
@@ -120,7 +120,7 @@ function finalizeInspection(int $inspectionId, ?int $userId = null): array
  * life_years/salvage_value ใช้ค่าเริ่มต้นจากหมวดครุภัณฑ์ (asset_categories.default_life_years/
  * default_salvage_rate) แก้ไขให้ตรงตามจริงทีหลังได้ผ่านหน้าเดียวกัน
  */
-function _registerInspectionAsset(array $item, array $inspection, ?int $userId): int
+function _registerInspectionAsset(array $item, array $inspection, ?int $userId, array $options = []): int
 {
     global $pdo;
 
@@ -154,29 +154,97 @@ function _registerInspectionAsset(array $item, array $inspection, ?int $userId):
     ];
     $legacyCategory = in_array($category['code'], $legacyAssetCategories, true) ? $category['code'] : 'other';
 
-    // assets.price คือราคาซื้อรวมทั้งแถว ไม่ใช่ราคาต่อหน่วย (ดูคอมเมนต์ในหัวแผน E03)
-    $price = bcmul($item['unit_cost'], (string)$qty, 2);
-    $salvageValue = bcdiv(bcmul($price, (string)$category['default_salvage_rate'], 4), '100', 2);
+    // ดึงผู้ขายและระยะเวลารับประกันจากสัญญา (ถ้ามี) เพื่อเติม vendor_id และ warranty_expiry อัตโนมัติ
+    $vendorId = null;
+    $warrantyExpiry = null;
+    if (!empty($inspection['contract_id'])) {
+        $cStmt = $pdo->prepare("SELECT vendor_id, warranty_months FROM `contracts` WHERE id = ?");
+        $cStmt->execute([$inspection['contract_id']]);
+        $cRow = $cStmt->fetch(PDO::FETCH_ASSOC);
+        if ($cRow !== false) {
+            if (!empty($cRow['vendor_id'])) {
+                $vendorId = (int)$cRow['vendor_id'];
+            }
+            $wMonths = (int)($cRow['warranty_months'] ?? 0);
+            if ($wMonths > 0 && !empty($inspection['inspection_date'])) {
+                $inspDt = DateTime::createFromFormat('Y-m-d', (string)$inspection['inspection_date']);
+                if ($inspDt) {
+                    $inspDt->modify("+{$wMonths} months");
+                    $warrantyExpiry = $inspDt->format('Y-m-d');
+                }
+            }
+        }
+    }
 
-    $note = 'ลงทะเบียนอัตโนมัติจากการตรวจรับ'
+    $unitPrice = bcadd((string)$item['unit_cost'], '0', 2);
+    $assetClass = (bccomp($unitPrice, '0.00', 2) > 0 && bccomp($unitPrice, '10000.00', 2) < 0)
+        ? 'low_value'
+        : 'capital';
+    $riskLevel = ($legacyCategory === 'medical') ? 'medium' : 'non_medical';
+
+    $splitMulti = !empty($options['split_multi_qty_assets']) && $qty > 1;
+    $applyW804 = !empty($options['apply_w804_policy']) || $splitMulti;
+
+    $noteBase = 'ลงทะเบียนอัตโนมัติจากการตรวจรับ'
         . (isset($item['note']) && $item['note'] !== null && $item['note'] !== '' ? " — {$item['note']}" : '');
 
     $ins = $pdo->prepare(
         "INSERT INTO `assets`
             (name, category, category_id, location, responsible_person, status,
-             fiscal_year, fiscal_year_id, received_date, quantity, price,
-             life_years, salvage_value, depreciation_method, acquisition_type,
-             contract_id, inspection_item_id, notes)
+             fiscal_year, fiscal_year_id, received_date, quantity, price, unit_price,
+             asset_class, risk_level, life_years, salvage_value, depreciation_method, acquisition_type,
+             vendor_id, warranty_expiry, contract_id, inspection_item_id, unit_seq, notes)
          VALUES (?, ?, ?, NULL, '', 'ใช้งานได้',
-                 ?, ?, ?, ?, ?,
-                 ?, ?, 'straight_line', 'จัดซื้อ',
-                 ?, ?, ?)"
+                 ?, ?, ?, ?, ?, ?,
+                 ?, ?, ?, ?, 'straight_line', 'จัดซื้อ',
+                 ?, ?, ?, ?, ?, ?)"
     );
+
+    if ($splitMulti) {
+        $firstId = 0;
+        for ($seq = 1; $seq <= $qty; $seq++) {
+            $rowPrice = $unitPrice;
+            if ($applyW804 && $assetClass === 'low_value') {
+                $lifeYears = 0;
+                $salvageValue = '0.00';
+            } else {
+                $lifeYears = (int)$category['default_life_years'];
+                $salvageValue = bcdiv(bcmul($rowPrice, (string)$category['default_salvage_rate'], 4), '100', 2);
+                if ($applyW804 && bccomp($salvageValue, '0.00', 2) <= 0 && bccomp($rowPrice, '1.00', 2) > 0) {
+                    $salvageValue = '1.00';
+                }
+            }
+            $seqNote = $noteBase . " (ชิ้นที่ {$seq}/{$qty})";
+            $ins->execute([
+                $item['asset_name'], $legacyCategory, $item['asset_category_id'],
+                $yearBe, $inspection['fiscal_year_id'], $inspection['inspection_date'], 1, $rowPrice, $unitPrice,
+                $assetClass, $riskLevel, $lifeYears, $salvageValue,
+                $vendorId, $warrantyExpiry, $inspection['contract_id'], $item['id'], $seq, $seqNote,
+            ]);
+            if ($seq === 1) {
+                $firstId = (int)$pdo->lastInsertId();
+            }
+        }
+        return $firstId;
+    }
+
+    // โหมดมาตรฐานเดิม (1 แถวต่อรายการตรวจรับ; แตกเป็นรายชิ้นภายหลังได้ด้วย splitGroupedAsset())
+    $price = bcmul($item['unit_cost'], (string)$qty, 2);
+    $lifeYears = ($applyW804 && $assetClass === 'low_value') ? 0 : (int)$category['default_life_years'];
+    if ($applyW804 && $assetClass === 'low_value') {
+        $salvageValue = '0.00';
+    } else {
+        $salvageValue = bcdiv(bcmul($price, (string)$category['default_salvage_rate'], 4), '100', 2);
+        if ($applyW804 && bccomp($salvageValue, '0.00', 2) <= 0 && bccomp($price, '1.00', 2) > 0) {
+            $salvageValue = '1.00';
+        }
+    }
+
     $ins->execute([
         $item['asset_name'], $legacyCategory, $item['asset_category_id'],
-        $yearBe, $inspection['fiscal_year_id'], $inspection['inspection_date'], $qty, $price,
-        $category['default_life_years'], $salvageValue,
-        $inspection['contract_id'], $item['id'], $note,
+        $yearBe, $inspection['fiscal_year_id'], $inspection['inspection_date'], $qty, $price, $unitPrice,
+        $assetClass, $riskLevel, $lifeYears, $salvageValue,
+        $vendorId, $warrantyExpiry, $inspection['contract_id'], $item['id'], ($qty === 1 ? 1 : null), $noteBase,
     ]);
 
     return (int)$pdo->lastInsertId();
@@ -189,20 +257,22 @@ function _registerInspectionAsset(array $item, array $inspection, ?int $userId):
  * receiveStock() เข้าร่วม transaction ของ finalizeInspection() เองอัตโนมัติ (ตรวจ
  * $pdo->inTransaction() ภายในตัวมันเอง) จึงไม่ commit/rollback ซ้อนกัน
  */
-function _registerInspectionMaterial(array $item, array $inspection, string $inspectionDocNo, ?int $userId): int
+function _registerInspectionMaterial(array $item, array $inspection, string $inspectionDocNo, ?int $userId, array $options = []): int
 {
     global $pdo;
 
     $note = 'ลงทะเบียนอัตโนมัติจากการตรวจรับ'
         . (isset($item['note']) && $item['note'] !== null && $item['note'] !== '' ? " — {$item['note']}" : '');
 
-    // หาคลังหลักของวัสดุ (ค่าเริ่มต้นคลังพัสดุกลาง = 1) และผู้ขายจากสัญญา (ถ้ามี)
-    $warehouseId = 1;
-    $matStmt = $pdo->prepare("SELECT primary_warehouse_id FROM `materials` WHERE id = ?");
-    $matStmt->execute([$item['material_id']]);
-    $pWh = $matStmt->fetchColumn();
-    if ($pWh !== false && $pWh !== null && (int)$pWh > 0) {
-        $warehouseId = (int)$pWh;
+    // หาคลังปลายทาง (ถ้าระบุใน options ให้ใช้ก่อน มิฉะนั้นใช้คลังหลักของวัสดุ หรือค่าเริ่มต้น = 1)
+    $warehouseId = !empty($options['warehouse_id']) ? (int)$options['warehouse_id'] : 1;
+    if (empty($options['warehouse_id'])) {
+        $matStmt = $pdo->prepare("SELECT primary_warehouse_id FROM `materials` WHERE id = ?");
+        $matStmt->execute([$item['material_id']]);
+        $pWh = $matStmt->fetchColumn();
+        if ($pWh !== false && $pWh !== null && (int)$pWh > 0) {
+            $warehouseId = (int)$pWh;
+        }
     }
 
     $vendorId = null;

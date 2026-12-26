@@ -13,7 +13,8 @@ if (!function_exists('authLayoutStart')) {
      *
      * @param string $title ชื่อหน้า (แสดงใน <title> และหัวการ์ดถ้าไม่ได้ปิด hideHeader)
      * @param array  $opts  ตัวเลือกเสริม:
-     *   - subtitle (string): คำอธิบายใต้หัวข้อ
+     *   - subtitle (string): คำอธิบายบรรทัดแรกใต้หัวข้อ
+     *   - subtitle2 (string): คำอธิบายบรรทัดที่สองใต้หัวข้อ (เช่น ชื่อระบบภาษาไทย)
      *   - icon (string): Font Awesome class เช่น 'fa-solid fa-shield-halved' (ถ้าไม่ระบุจะแสดงโลโก้ รพ.)
      *   - wide (bool): true = max-w-md, false (default) = max-w-sm
      *   - hideHeader (bool): true = ไม่พิมพ์ส่วนหัวโลโก้/ชื่อด้านบนการ์ด (ให้หน้าคุมเอง)
@@ -26,6 +27,7 @@ if (!function_exists('authLayoutStart')) {
         $wide           = !empty($opts['wide']);
         $hideHeader     = !empty($opts['hideHeader']);
         $subtitle       = (string)($opts['subtitle'] ?? '');
+        $subtitle2      = (string)($opts['subtitle2'] ?? '');
         $icon           = (string)($opts['icon'] ?? '');
 
         $logoFile = __DIR__ . '/../public/assets/img/logo.png';
@@ -108,7 +110,12 @@ if (!function_exists('authLayoutStart')) {
                 <?php endif; ?>
                 <h1 class="text-xl font-bold fl-t-strong"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></h1>
                 <?php if ($subtitle !== ''): ?>
-                <p class="mt-1 text-sm fl-t-sub"><?php echo htmlspecialchars($subtitle, ENT_QUOTES, 'UTF-8'); ?></p>
+                <p class="mt-1 <?php echo $subtitle2 !== '' ? 'text-xs font-medium fl-t-brand' : 'text-sm fl-t-sub'; ?>"><?php echo htmlspecialchars($subtitle, ENT_QUOTES, 'UTF-8'); ?></p>
+                <?php if ($subtitle2 !== ''): ?>
+                <p class="mt-0.5 text-sm fl-t-sub"><?php echo htmlspecialchars($subtitle2, ENT_QUOTES, 'UTF-8'); ?></p>
+                <?php endif; ?>
+                <?php elseif ($subtitle2 !== ''): ?>
+                <p class="mt-1 text-sm fl-t-sub"><?php echo htmlspecialchars($subtitle2, ENT_QUOTES, 'UTF-8'); ?></p>
                 <?php elseif ($departmentName !== ''): ?>
                 <p class="mt-1 text-xs fl-t-sub"><?php echo htmlspecialchars($hospitalName . ' · ' . $departmentName, ENT_QUOTES, 'UTF-8'); ?></p>
                 <?php endif; ?>

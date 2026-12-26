@@ -91,7 +91,7 @@ function createAssetDisposal(array $header, array $assetIds, ?int $userId = null
              WHERE adi.asset_id = ? AND ad.status = 'pending'"
         );
         $repairChk = $pdo->prepare(
-            "SELECT COUNT(*) FROM repairs WHERE asset_id = ? AND status != 'ซ่อมเสร็จ'"
+            "SELECT COUNT(*) FROM repairs WHERE asset_id = ? AND status NOT IN ('ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก')"
         );
 
         foreach ($uniqueAssetIds as $assetId) {
@@ -102,9 +102,6 @@ function createAssetDisposal(array $header, array $assetIds, ?int $userId = null
             }
             if ($row['status'] === 'จำหน่าย') {
                 throw new InvalidArgumentException("ครุภัณฑ์รหัส {$assetId} จำหน่ายไปแล้ว ยื่นขอจำหน่ายซ้ำไม่ได้");
-            }
-            if ($row['status'] === 'ส่งซ่อม') {
-                throw new InvalidArgumentException("ครุภัณฑ์รหัส {$assetId} กำลังอยู่ระหว่างส่งซ่อม กรุณาปิดงานซ่อมก่อนยื่นขอจำหน่าย");
             }
             $repairChk->execute([$assetId]);
             if ((int)$repairChk->fetchColumn() > 0) {
@@ -286,4 +283,92 @@ function assetDisposalGet(int $id): ?array
     $disposal['approvals'] = approvalTrail('asset_disposal', $id);
 
     return $disposal;
+}
+
+/**
+ * ที่ปรึกษาความคุ้มซ่อม (Beyond Economical Repair — BER / Lemon Asset Advisor)
+ * คืนรายการครุภัณฑ์ที่ซ่อมบ่อย (>= $minRepairCount ครั้ง) หรือค่าซ่อมสะสมจริง (อะไหล่คลัง + ซ่อมภายนอก) >= $berThresholdPercent % ของราคาทุน
+ * หรือมีใบซ่อมที่ช่างลงความเห็นว่า 'ซ่อมไม่ได้' เพื่อให้เจ้าหน้าที่พัสดุกดส่งเข้าใบขอจำหน่ายได้ทันที
+ */
+function lemonAssetCandidates(float $berThresholdPercent = 50.0, int $minRepairCount = 5): array
+{
+    global $pdo;
+
+    $stmt = $pdo->query(
+        "SELECT a.id, a.asset_code, a.name, a.category, a.status, a.price, a.received_date,
+                a.location, a.responsible_person, d.name AS department_name,
+                ac.name_th AS category_name,
+                COUNT(r.id) AS repair_count,
+                SUM(CASE WHEN r.status = 'ซ่อมไม่ได้' THEN 1 ELSE 0 END) AS unrepairable_count,
+                COALESCE(SUM(
+                    CASE
+                        WHEN (r.external_labor_cost + r.external_parts_cost) > 0 THEN (r.external_labor_cost + r.external_parts_cost)
+                        WHEN r.status = 'ซ่อมเสร็จ' THEN COALESCE(r.estimated_cost, 0)
+                        ELSE 0
+                    END
+                ), 0) AS external_repair_cost,
+                COALESCE((
+                    SELECT SUM((rqi.qty - COALESCE((SELECT SUM(sri.qty) FROM `stock_return_items` sri WHERE sri.requisition_issue_id = rqi.id), 0)) * rqi.unit_cost)
+                    FROM `repairs` r2
+                    JOIN `requisitions` req ON req.repair_id = r2.id
+                    JOIN `requisition_items` reqi ON reqi.requisition_id = req.id
+                    JOIN `requisition_issues` rqi ON rqi.requisition_item_id = reqi.id
+                    WHERE r2.asset_id = a.id
+                ), 0) AS warehouse_parts_cost
+         FROM `assets` a
+         LEFT JOIN `repairs` r ON r.asset_id = a.id AND r.status != 'ยกเลิก'
+         LEFT JOIN `departments` d ON d.id = a.department_id
+         LEFT JOIN `asset_categories` ac ON ac.id = a.category_id
+         WHERE a.deleted_at IS NULL
+           AND a.status != 'จำหน่าย'
+           AND NOT EXISTS (
+               SELECT 1 FROM `asset_disposal_items` adi
+               JOIN `asset_disposals` ad ON ad.id = adi.disposal_id
+               WHERE adi.asset_id = a.id AND ad.status = 'pending'
+           )
+         GROUP BY a.id
+         HAVING repair_count > 0 OR a.status = 'ชำรุด'
+         ORDER BY unrepairable_count DESC, repair_count DESC, a.id DESC"
+    );
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $thresholdStr = number_format($berThresholdPercent, 2, '.', '');
+    $candidates   = [];
+
+    foreach ($rows as $r) {
+        $extCost   = bcadd((string)$r['external_repair_cost'], '0', 2);
+        $partsCost = bcadd((string)$r['warehouse_parts_cost'], '0', 2);
+        $tco       = bcadd($extCost, $partsCost, 2);
+        $price     = bcadd((string)($r['price'] ?? '0'), '0', 2);
+        $berPct    = (bccomp($price, '0.00', 2) > 0)
+            ? bcdiv(bcmul($tco, '100', 4), $price, 2)
+            : '0.00';
+
+        $repCnt   = (int)$r['repair_count'];
+        $unrepCnt = (int)$r['unrepairable_count'];
+        $reasons  = [];
+
+        if ($unrepCnt > 0) {
+            $reasons[] = 'ช่างวินิจฉัยว่าซ่อมไม่ได้';
+        }
+        if (bccomp($price, '0.00', 2) > 0 && bccomp($berPct, $thresholdStr, 2) >= 0) {
+            $reasons[] = "ค่าซ่อมสะสม {$berPct}% ของราคาทุน (เกินเกณฑ์ {$thresholdStr}%)";
+        }
+        if ($repCnt >= $minRepairCount) {
+            $reasons[] = "ซ่อมซ้ำ {$repCnt} ครั้ง";
+        }
+        if ($r['status'] === 'ชำรุด' && empty($reasons)) {
+            $reasons[] = 'สถานะครุภัณฑ์ชำรุด';
+        }
+
+        if (!empty($reasons)) {
+            $r['true_tco_cost']  = $tco;
+            $r['ber_percent']    = $berPct;
+            $r['book_value']     = assetBookValue((int)$r['id']);
+            $r['advice_reasons'] = $reasons;
+            $candidates[]        = $r;
+        }
+    }
+
+    return $candidates;
 }

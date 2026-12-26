@@ -106,6 +106,22 @@ DROP TABLE IF EXISTS `material_categories`;
 DROP TABLE IF EXISTS `approvals`;
 DROP TABLE IF EXISTS `attachment_blobs`;
 DROP TABLE IF EXISTS `attachments`;
+DROP TABLE IF EXISTS `vehicle_fuel_logs`;
+DROP TABLE IF EXISTS `vehicle_trips`;
+DROP TABLE IF EXISTS `vehicle_readiness_checks`;
+DROP TABLE IF EXISTS `stock_loans`;
+DROP TABLE IF EXISTS `stock_disposal_items`;
+DROP TABLE IF EXISTS `stock_disposals`;
+DROP TABLE IF EXISTS `asset_service_contract_items`;
+DROP TABLE IF EXISTS `asset_service_contracts`;
+DROP TABLE IF EXISTS `asset_loans`;
+DROP TABLE IF EXISTS `asset_transfer_items`;
+DROP TABLE IF EXISTS `asset_transfers`;
+DROP TABLE IF EXISTS `asset_calibrations`;
+DROP TABLE IF EXISTS `pm_logs`;
+DROP TABLE IF EXISTS `pm_schedules`;
+DROP TABLE IF EXISTS `facility_locations`;
+DROP TABLE IF EXISTS `repair_status_logs`;
 DROP TABLE IF EXISTS `user_2fa_recovery_codes`;
 
 -- ---------- departments ----------
@@ -224,12 +240,20 @@ CREATE TABLE `assets` (
   `model` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `serial_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `warranty_expiry` date DEFAULT NULL,
-  `fiscal_year_id` smallint(5) unsigned DEFAULT NULL COMMENT 'ปีงบที่รับเข้า (backfill ได้บางส่วนเท่านั้น เพราะครุภัณฑ์เก่าบางชิ้นรับเข้าปีงบที่ไม่มีแถวใน fiscal_years แล้ว — เป็น metadata เฉย ๆ ไม่ใช่สิ่งที่การคิดค่าเสื่อมต้องพึ่งพา)',
-  `contract_id` int(11) DEFAULT NULL COMMENT 'อ้างอิงสัญญา — ยังไม่มี FK เพราะตาราง contracts เป็นของเฟส 4 ที่ยังไม่สร้าง',
-  `inspection_item_id` bigint(20) unsigned DEFAULT NULL COMMENT 'อ้างอิงรายการตรวจรับ — ยังไม่มี FK เพราะตาราง inspection_items เป็นของเฟส 4 ที่ยังไม่สร้าง',
+  `fiscal_year_id` smallint(5) unsigned DEFAULT NULL COMMENT 'ปีงบที่รับเข้า',
+  `contract_id` int(10) unsigned DEFAULT NULL COMMENT 'อ้างอิง contracts.id',
+  `inspection_item_id` bigint(20) unsigned DEFAULT NULL COMMENT 'อ้างอิง inspection_items.id',
+  `unit_price` decimal(12,2) DEFAULT NULL COMMENT 'ราคาทุนต่อหน่วยจริง',
+  `asset_class` enum('capital','low_value','donated_non_dep') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'capital',
+  `risk_level` enum('high','medium','low','non_medical') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'non_medical',
+  `custodian_user_id` int(11) DEFAULT NULL,
+  `vendor_id` int(10) unsigned DEFAULT NULL,
+  `ma_contract_id` int(10) unsigned DEFAULT NULL,
+  `loan_status` enum('none','loaned_ward','loaned_patient','backup_in_use') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'none',
+  `unit_seq` smallint(5) unsigned DEFAULT NULL,
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE KEY `uniq_asset_code` (`asset_code`) USING BTREE,
-  UNIQUE KEY `uniq_asset_inspection_item` (`inspection_item_id`),
+  KEY `ix_asset_inspection_item` (`inspection_item_id`),
   KEY `idx_category` (`category`) USING BTREE,
   KEY `idx_status` (`status`) USING BTREE,
   KEY `idx_assets_dept` (`department_id`),
@@ -239,6 +263,8 @@ CREATE TABLE `assets` (
   KEY `ix_asset_category_id` (`category_id`),
   KEY `ix_asset_funding` (`funding_source_id`),
   KEY `ix_asset_fy` (`fiscal_year_id`),
+  KEY `ix_asset_warranty` (`warranty_expiry`),
+  KEY `ix_asset_risk` (`risk_level`),
   CONSTRAINT `fk_assets_dept` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_asset_category_id` FOREIGN KEY (`category_id`) REFERENCES `asset_categories` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_asset_funding` FOREIGN KEY (`funding_source_id`) REFERENCES `funding_sources` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
@@ -291,33 +317,59 @@ CREATE TABLE `vehicle_specs` (
 -- ---------- repairs ----------
 CREATE TABLE `repairs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `fiscal_year_id` smallint(5) unsigned DEFAULT NULL,
+  `repair_type` enum('asset','facility','it_service','pm_followup') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'asset',
   `asset_id` int(11) DEFAULT NULL,
+  `facility_location_id` int(10) unsigned DEFAULT NULL,
+  `department_id` int(11) DEFAULT NULL,
   `staff_name` varchar(255) NOT NULL DEFAULT '',
   `contact_phone` varchar(20) DEFAULT NULL,
   `department` varchar(255) DEFAULT NULL,
   `repair_location` varchar(255) NOT NULL DEFAULT '',
-  `model` varchar(255) NOT NULL DEFAULT '' COMMENT 'snapshot ชื่อ/รุ่นครุภัณฑ์ตอนแจ้ง',
-  `asset_category_label` varchar(100) NOT NULL DEFAULT '' COMMENT 'snapshot ประเภทย่อย (Notebook, เตียงตรวจ, ฯลฯ)',
-  `serial_number` varchar(100) NOT NULL DEFAULT '' COMMENT 'snapshot เลขครุภัณฑ์',
+  `model` varchar(255) NOT NULL DEFAULT '' COMMENT 'snapshot ชื่อ/รุ่นครุภัณฑ์หรือจุดแจ้งซ่อม',
+  `asset_category_label` varchar(100) NOT NULL DEFAULT '' COMMENT 'snapshot ประเภทย่อย (Notebook, เตียงตรวจ, อาคารสถานที่ ฯลฯ)',
+  `serial_number` varchar(100) NOT NULL DEFAULT '' COMMENT 'snapshot เลขครุภัณฑ์หรือรหัสจุดติดตั้ง',
   `urgency` enum('ปกติ','ด่วน','ด่วนมาก') NOT NULL DEFAULT 'ปกติ',
+  `clinical_impact` enum('none','degraded','patient_critical') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'none',
   `problem_description` mediumtext,
-  `status` enum('รอดำเนินการ','รับงานแล้ว','กำลังซ่อม','รออะไหล่','ส่งต่อภายนอก','ซ่อมเสร็จ') NOT NULL DEFAULT 'รอดำเนินการ',
+  `status` enum('รอดำเนินการ','รับงานแล้ว','กำลังซ่อม','รออะไหล่','ส่งต่อภายนอก','รอตรวจรับงาน','ซ่อมเสร็จ','ซ่อมไม่ได้','ยกเลิก') NOT NULL DEFAULT 'รอดำเนินการ',
   `assigned_to` varchar(255) DEFAULT NULL,
+  `assigned_user_id` int(11) DEFAULT NULL,
   `repair_notes` mediumtext,
-  `estimated_cost` decimal(10,2) DEFAULT NULL,
+  `root_cause` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `estimated_cost` decimal(12,2) DEFAULT NULL,
+  `external_labor_cost` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `external_parts_cost` decimal(12,2) NOT NULL DEFAULT '0.00',
   `external_vendor` varchar(255) DEFAULT NULL,
+  `vendor_id` int(10) unsigned DEFAULT NULL,
+  `is_warranty_claim` tinyint(1) NOT NULL DEFAULT '0',
+  `service_contract_id` int(10) unsigned DEFAULT NULL,
+  `downtime_start` datetime DEFAULT NULL,
+  `downtime_end` datetime DEFAULT NULL,
+  `replacement_loan_id` bigint(20) unsigned DEFAULT NULL,
+  `acknowledged_at` datetime DEFAULT NULL,
+  `started_at` datetime DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `completed_at` timestamp NULL DEFAULT NULL,
+  `verified_by` int(11) DEFAULT NULL,
+  `verified_at` datetime DEFAULT NULL,
+  `satisfaction_score` tinyint(3) unsigned DEFAULT NULL,
   `user_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uniq_repair_docno` (`doc_no`),
   KEY `idx_asset_id` (`asset_id`) USING BTREE,
   KEY `idx_user_id` (`user_id`) USING BTREE,
   KEY `idx_status` (`status`) USING BTREE,
   KEY `ix_repair_status_date` (`status`,`created_at`),
   KEY `ix_repair_created` (`created_at`),
+  KEY `ix_repair_dept` (`department_id`,`status`),
+  KEY `ix_repair_loc` (`facility_location_id`),
+  KEY `ix_repair_assigned` (`assigned_user_id`,`status`),
   CONSTRAINT `fk_repairs_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT `fk_repairs_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+  CONSTRAINT `fk_repairs_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_repairs_dept` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci ROW_FORMAT=DYNAMIC;
 
 -- ---------- settings ----------
@@ -341,7 +393,7 @@ CREATE TABLE `audit_logs` (
   `username` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'snapshot ของ username ตอน log',
   `action` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
   `entity_type` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `entity_id` int(11) DEFAULT NULL,
+  `entity_id` bigint(20) DEFAULT NULL,
   `description` text COLLATE utf8mb4_unicode_ci,
   `ip` varchar(45) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `user_agent` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1702,6 +1754,365 @@ CREATE TABLE `audit_checklist_results` (
   CONSTRAINT `fk_audit_result_user` FOREIGN KEY (`checked_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ===== Smart Repair 2.0, HA Calibration/PM, Asset Transfers/Loans, Service Contracts, Stock Disposal & Vehicle EMS =====
+CREATE TABLE `repair_status_logs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `repair_id` int(11) NOT NULL,
+  `from_status` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_status` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actor_user_id` int(11) DEFAULT NULL,
+  `assigned_user_id` int(11) DEFAULT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_rslog_repair` (`repair_id`, `created_at`),
+  CONSTRAINT `fk_rslog_repair` FOREIGN KEY (`repair_id`) REFERENCES `repairs` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_rslog_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `facility_locations` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `building` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `floor` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `room_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `department_id` int(11) DEFAULT NULL,
+  `utility_zone` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'ไฟฟ้า/ประปา/ปรับอากาศ/ก๊าซทางการแพทย์/อาคารทั่วไป',
+  `qr_token` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_facloc_code` (`code`),
+  UNIQUE KEY `uniq_facloc_token` (`qr_token`),
+  KEY `ix_facloc_dept` (`department_id`, `is_active`),
+  CONSTRAINT `fk_facloc_dept` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `pm_schedules` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `target_type` enum('asset','facility') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'asset',
+  `asset_id` int(11) DEFAULT NULL,
+  `facility_location_id` int(10) unsigned DEFAULT NULL,
+  `title` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `interval_months` smallint(5) unsigned NOT NULL DEFAULT '6',
+  `responsible_team` enum('biomed','it','facility','vehicle') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'biomed',
+  `assigned_user_id` int(11) DEFAULT NULL,
+  `checklist_text` text COLLATE utf8mb4_unicode_ci,
+  `last_done_date` date DEFAULT NULL,
+  `next_due_date` date NOT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_pmsched_due` (`is_active`, `next_due_date`),
+  KEY `ix_pmsched_asset` (`asset_id`),
+  KEY `ix_pmsched_loc` (`facility_location_id`),
+  CONSTRAINT `fk_pmsched_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pmsched_loc` FOREIGN KEY (`facility_location_id`) REFERENCES `facility_locations` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pmsched_user` FOREIGN KEY (`assigned_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `pm_logs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fiscal_year_id` smallint(5) unsigned NOT NULL,
+  `schedule_id` int(10) unsigned DEFAULT NULL,
+  `asset_id` int(11) DEFAULT NULL,
+  `facility_location_id` int(10) unsigned DEFAULT NULL,
+  `performed_date` date NOT NULL,
+  `performed_by` int(11) DEFAULT NULL,
+  `performer_name` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `vendor_id` int(10) unsigned DEFAULT NULL,
+  `checklist_result_text` text COLLATE utf8mb4_unicode_ci,
+  `result` enum('pass','conditional','fail_needs_repair') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass',
+  `followup_repair_id` int(11) DEFAULT NULL,
+  `cost` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `next_due_date` date DEFAULT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_pmlog_docno` (`doc_no`),
+  KEY `ix_pmlog_asset` (`asset_id`, `performed_date`),
+  KEY `ix_pmlog_sched` (`schedule_id`),
+  CONSTRAINT `fk_pmlog_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_pmlog_sched` FOREIGN KEY (`schedule_id`) REFERENCES `pm_schedules` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_pmlog_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pmlog_loc` FOREIGN KEY (`facility_location_id`) REFERENCES `facility_locations` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `asset_calibrations` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fiscal_year_id` smallint(5) unsigned NOT NULL,
+  `asset_id` int(11) NOT NULL,
+  `calibration_date` date NOT NULL,
+  `next_calibration_date` date NOT NULL,
+  `performed_by_type` enum('moph_me','external_agency','in_house') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'moph_me',
+  `vendor_id` int(10) unsigned DEFAULT NULL,
+  `agency_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `certificate_no` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sticker_code` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `tolerance_summary` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `electrical_safety_pass` tinyint(1) NOT NULL DEFAULT '1',
+  `result` enum('pass','adjusted_pass','fail_out_of_service') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass',
+  `followup_repair_id` int(11) DEFAULT NULL,
+  `cost` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `recorded_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_assetcal_docno` (`doc_no`),
+  KEY `ix_assetcal_asset` (`asset_id`, `calibration_date`),
+  KEY `ix_assetcal_next` (`next_calibration_date`),
+  CONSTRAINT `fk_assetcal_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_assetcal_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_assetcal_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_assetcal_user` FOREIGN KEY (`recorded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `asset_transfers` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fiscal_year_id` smallint(5) unsigned NOT NULL,
+  `transfer_date` date NOT NULL,
+  `from_department_id` int(11) DEFAULT NULL,
+  `to_department_id` int(11) NOT NULL,
+  `to_location` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `to_custodian_user_id` int(11) DEFAULT NULL,
+  `to_responsible_person` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `source_count_id` bigint(20) unsigned DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('pending','approved','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `created_by` int(11) DEFAULT NULL,
+  `decided_by` int(11) DEFAULT NULL,
+  `decided_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_assettrn_docno` (`doc_no`),
+  KEY `ix_assettrn_status` (`status`, `transfer_date`),
+  KEY `ix_assettrn_to_dept` (`to_department_id`),
+  CONSTRAINT `fk_assettrn_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_assettrn_from_dept` FOREIGN KEY (`from_department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_assettrn_to_dept` FOREIGN KEY (`to_department_id`) REFERENCES `departments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_assettrn_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `asset_transfer_items` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `transfer_id` bigint(20) unsigned NOT NULL,
+  `asset_id` int(11) NOT NULL,
+  `from_department_id` int(11) DEFAULT NULL,
+  `from_location` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `from_responsible_person` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_assettrni_pair` (`transfer_id`, `asset_id`),
+  KEY `ix_assettrni_asset` (`asset_id`),
+  CONSTRAINT `fk_assettrni_transfer` FOREIGN KEY (`transfer_id`) REFERENCES `asset_transfers` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_assettrni_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `asset_loans` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fiscal_year_id` smallint(5) unsigned NOT NULL,
+  `loan_kind` enum('inter_ward','repair_backup','patient_homeward') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'inter_ward',
+  `asset_id` int(11) NOT NULL,
+  `from_department_id` int(11) DEFAULT NULL,
+  `borrower_department_id` int(11) DEFAULT NULL,
+  `borrower_user_id` int(11) DEFAULT NULL,
+  `borrower_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `borrower_phone` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `patient_hn` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `patient_cid_hash` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `caregiver_address` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `linked_repair_id` int(11) DEFAULT NULL,
+  `loan_date` datetime NOT NULL,
+  `due_date` date NOT NULL,
+  `returned_at` datetime DEFAULT NULL,
+  `returned_to_user_id` int(11) DEFAULT NULL,
+  `out_condition` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `return_condition` enum('good','needs_cleaning','damaged') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('active','returned','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active',
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_assetloan_docno` (`doc_no`),
+  KEY `ix_assetloan_asset` (`asset_id`, `status`),
+  KEY `ix_assetloan_due` (`status`, `due_date`),
+  CONSTRAINT `fk_assetloan_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_assetloan_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_assetloan_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `asset_service_contracts` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `contract_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `coverage_type` enum('warranty','full_ma','preventive_only','labor_only') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'full_ma',
+  `contract_id` int(10) unsigned DEFAULT NULL,
+  `vendor_id` int(10) unsigned DEFAULT NULL,
+  `vendor_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `vendor_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `start_date` date NOT NULL,
+  `end_date` date NOT NULL,
+  `contract_amount` decimal(14,2) NOT NULL DEFAULT '0.00',
+  `pm_visits_per_year` tinyint(3) unsigned NOT NULL DEFAULT '2',
+  `response_sla_hours` smallint(5) unsigned NOT NULL DEFAULT '24',
+  `status` enum('active','expired','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active',
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_asc_code` (`contract_code`),
+  KEY `ix_asc_dates` (`status`, `end_date`),
+  CONSTRAINT `fk_asc_contract` FOREIGN KEY (`contract_id`) REFERENCES `contracts` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_asc_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `asset_service_contract_items` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `service_contract_id` int(10) unsigned NOT NULL,
+  `asset_id` int(11) NOT NULL,
+  `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_asci_pair` (`service_contract_id`, `asset_id`),
+  KEY `ix_asci_asset` (`asset_id`),
+  CONSTRAINT `fk_asci_sc` FOREIGN KEY (`service_contract_id`) REFERENCES `asset_service_contracts` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_asci_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `stock_disposals` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `warehouse_id` smallint(5) unsigned NOT NULL DEFAULT '1',
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fiscal_year_id` smallint(5) unsigned NOT NULL,
+  `disposal_date` date NOT NULL,
+  `disposal_reason` enum('expired','damaged','recalled','obsolete','qc_failed') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'expired',
+  `committee_id` int(10) unsigned DEFAULT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('pending','approved','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `total_value` decimal(14,2) NOT NULL DEFAULT '0.00',
+  `created_by` int(11) DEFAULT NULL,
+  `approved_by` int(11) DEFAULT NULL,
+  `approved_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_stkdisp_docno` (`doc_no`),
+  KEY `ix_stkdisp_wh_status` (`warehouse_id`, `status`, `disposal_date`),
+  CONSTRAINT `fk_stkdisp_wh` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_stkdisp_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_stkdisp_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `stock_disposal_items` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `disposal_id` bigint(20) unsigned NOT NULL,
+  `material_id` int(10) unsigned NOT NULL,
+  `lot_id` bigint(20) unsigned NOT NULL,
+  `qty` decimal(12,3) NOT NULL,
+  `unit_cost` decimal(12,4) NOT NULL DEFAULT '0.0000',
+  `line_value` decimal(14,2) NOT NULL DEFAULT '0.00',
+  `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_stkdispi_disp` (`disposal_id`),
+  KEY `ix_stkdispi_lot` (`lot_id`),
+  CONSTRAINT `fk_stkdispi_disp` FOREIGN KEY (`disposal_id`) REFERENCES `stock_disposals` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_stkdispi_mat` FOREIGN KEY (`material_id`) REFERENCES `materials` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `stock_loans` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fiscal_year_id` smallint(5) unsigned NOT NULL,
+  `warehouse_id` smallint(5) unsigned NOT NULL DEFAULT '1',
+  `direction` enum('lend_out','borrow_in') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'lend_out',
+  `partner_hospital` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `material_id` int(10) unsigned NOT NULL,
+  `source_lot_id` bigint(20) unsigned DEFAULT NULL,
+  `return_lot_id` bigint(20) unsigned DEFAULT NULL,
+  `qty` decimal(12,3) NOT NULL,
+  `qty_settled` decimal(12,3) NOT NULL DEFAULT '0.000',
+  `unit_cost` decimal(12,4) NOT NULL DEFAULT '0.0000',
+  `loan_date` date NOT NULL,
+  `due_date` date DEFAULT NULL,
+  `settled_date` date DEFAULT NULL,
+  `status` enum('open','settled','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_stkloan_docno` (`doc_no`),
+  KEY `ix_stkloan_wh_status` (`warehouse_id`, `status`),
+  CONSTRAINT `fk_stkloan_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_stkloan_wh` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_stkloan_mat` FOREIGN KEY (`material_id`) REFERENCES `materials` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `vehicle_readiness_checks` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `asset_id` int(11) NOT NULL,
+  `check_date` date NOT NULL,
+  `shift_name` enum('เช้า','บ่าย','ดึก') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'เช้า',
+  `mileage` int(11) DEFAULT NULL,
+  `fuel_level` enum('full','three_quarters','half','quarter','low') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'full',
+  `oxygen_psi` int(11) DEFAULT NULL,
+  `defib_ok` tinyint(1) NOT NULL DEFAULT '1',
+  `suction_ok` tinyint(1) NOT NULL DEFAULT '1',
+  `siren_light_ok` tinyint(1) NOT NULL DEFAULT '1',
+  `tire_brake_ok` tinyint(1) NOT NULL DEFAULT '1',
+  `overall_ready` tinyint(1) NOT NULL DEFAULT '1',
+  `followup_repair_id` int(11) DEFAULT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `checked_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_vrc_asset_date` (`asset_id`, `check_date`),
+  CONSTRAINT `fk_vrc_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_vrc_user` FOREIGN KEY (`checked_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `vehicle_trips` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `asset_id` int(11) NOT NULL,
+  `trip_type` enum('ems_refer','official','community','supply') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ems_refer',
+  `destination` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `purpose` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `driver_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `depart_at` datetime NOT NULL,
+  `return_at` datetime DEFAULT NULL,
+  `odometer_start` int(11) NOT NULL,
+  `odometer_end` int(11) DEFAULT NULL,
+  `distance_km` int(11) DEFAULT NULL,
+  `status` enum('in_transit','completed','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'in_transit',
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_vtrip_asset` (`asset_id`, `depart_at`),
+  CONSTRAINT `fk_vtrip_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_vtrip_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `vehicle_fuel_logs` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `asset_id` int(11) NOT NULL,
+  `fill_date` date NOT NULL,
+  `odometer` int(11) NOT NULL,
+  `liters` decimal(10,3) NOT NULL,
+  `price_per_liter` decimal(10,3) NOT NULL DEFAULT '0.000',
+  `total_cost` decimal(12,2) NOT NULL,
+  `km_per_liter` decimal(8,2) DEFAULT NULL,
+  `station_or_receipt` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `recorded_by` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_vfuel_asset` (`asset_id`, `fill_date`),
+  CONSTRAINT `fk_vfuel_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_vfuel_user` FOREIGN KEY (`recorded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ===== ข้อมูล: แผนก (dictionary) =====
 INSERT INTO `departments` (`id`,`name`,`code`,`sort_order`,`active`) VALUES
 (1,'IT',NULL,10,1),
@@ -1768,8 +2179,24 @@ INSERT IGNORE INTO `doc_types` (`code`, `label_th`, `prefix`, `module`, `sort_or
 ('ret',    'ใบคืนวัสดุ',                     'คว.', 'inventory',  110),
 ('annu',   'ใบตรวจนับพัสดุประจำปี',          'ตน.', 'asset',      120),
 ('disp',   'ใบจำหน่ายพัสดุ',                 'จน.', 'asset',      130),
-('mcnt',   'ใบตรวจนับวัสดุคงคลัง',           'ตว.', 'inventory',   95),
-('trn',    'ใบโอนวัสดุระหว่างคลัง',          'อน.', 'inventory',  115);
+('mcnt',   'ใบตรวจนับวัสดุคงคลัง',              'ตว.', 'inventory',   95),
+('trn',    'ใบโอนวัสดุระหว่างคลัง',             'อน.', 'inventory',  115),
+('rep',    'ใบแจ้งซ่อมบำรุง',                   'ซบ.', 'repair',     140),
+('pwo',    'ใบงานบำรุงรักษาเชิงป้องกัน (PM)',   'บร.', 'repair',     145),
+('cal',    'ใบสอบเทียบเครื่องมือแพทย์',          'สท.', 'asset',      150),
+('atr',    'ใบโอนย้ายครุภัณฑ์',                 'อค.', 'asset',      155),
+('aln',    'ใบยืม-คืนครุภัณฑ์และอุปกรณ์การแพทย์','ยอ.', 'asset',      160),
+('mdsp',   'ใบตัดจำหน่ายวัสดุเสื่อมสภาพ',       'จว.', 'inventory',  165),
+('mln',    'ใบยืม-คืนเวชภัณฑ์ระหว่างหน่วยงาน',   'ยค.', 'inventory',  170);
+
+-- ===== จุดติดตั้งและอาคารสถานที่มาตรฐานสำหรับแจ้งซ่อม Location QR =====
+INSERT IGNORE INTO `facility_locations` (`id`, `code`, `building`, `floor`, `room_name`, `department_id`, `utility_zone`, `qr_token`, `is_active`) VALUES
+(1, 'LOC-OPD-01',  'อาคารผู้ป่วยนอก',        'ชั้น 1', 'โถงผู้ป่วยนอกและจุดคัดกรอง OPD', 4,  'ปรับอากาศ/ไฟฟ้า/ทั่วไป', 'KNH-LOC-OPD-01',  1),
+(2, 'LOC-ER-01',   'อาคารอุบัติเหตุฉุกเฉิน',  'ชั้น 1', 'ห้องฉุกเฉินและอุบัติเหตุ ER',     6,  'ก๊าซทางการแพทย์/ไฟฟ้าสำรอง', 'KNH-LOC-ER-01', 1),
+(3, 'LOC-IPD-01',  'อาคารผู้ป่วยใน',          'ชั้น 2', 'หอผู้ป่วยในรวม IPD',            5,  'ประปา/ปรับอากาศ/ห้องน้ำ', 'KNH-LOC-IPD-01', 1),
+(4, 'LOC-LR-01',   'อาคารผู้ป่วยใน',          'ชั้น 1', 'ห้องคลอด LR',                   8,  'ก๊าซทางการแพทย์/ปรับอากาศ', 'KNH-LOC-LR-01', 1),
+(5, 'LOC-LAB-01',  'อาคารชันสูตรและรังสี',     'ชั้น 1', 'ห้องปฏิบัติการเทคนิคการแพทย์ LAB', 9,  'ระบบน้ำ RO/ไฟฟ้าควบคุมอุณหภูมิ', 'KNH-LOC-LAB-01', 1),
+(6, 'LOC-CSSD-01', 'อาคารสนับสนุนบริการ',     'ชั้น 1', 'อาคารซักฟอกและงานจ่ายกลาง',      23, 'ไอน้ำ/ประปา/ไฟฟ้ากำลัง', 'KNH-LOC-CSSD-01', 1);
 
 -- =============================================================================
 -- ข้อมูล: ตารางข้อมูลหลัก (A06) — เดิมอยู่ใน DB/seeds/pm_master.sql
@@ -2096,7 +2523,13 @@ INSERT IGNORE INTO `page_permissions` (`page`, `permission_code`, `is_public`, `
 ('pm/document/print.php',       'document.generate', 0, 'แสดงผล/พิมพ์เอกสารที่ออกแล้ว (ปลายทางจากปุ่มพิมพ์ ไม่มีเมนู)'),
 ('pm/document/verify.php',      NULL, 1, 'ตรวจสอบเอกสารด้วย QR — ปลายทางจากกระดาษที่พิมพ์แล้ว ล็อกอินอย่างเดียวพอ ไม่ต้องมีสิทธิ์เฉพาะ'),
 ('pm/report/audit.php',         'report.audit.view|report.audit.manage', 0, 'ชุดตรวจ สตง./ว.804'),
-('pm/report/monthly.php',       'report.cost.view', 0, 'รายงานรายเดือน');
+('pm/report/monthly.php',       'report.cost.view', 0, 'รายงานรายเดือน'),
+('repair_locations.php',        'repair.repair.manage', 0, 'จุดติดตั้งและอาคารสถานที่ QR'),
+('pm/asset/transfer.php',       'asset.asset.view|asset.asset.manage', 0, 'โอนย้ายครุภัณฑ์ข้ามหน่วยงาน'),
+('pm/asset/loan.php',           'asset.asset.view|asset.asset.manage', 0, 'ยืม-คืนครุภัณฑ์และอุปกรณ์ Home-Ward'),
+('pm/asset/service_contract.php', 'asset.asset.view|asset.asset.manage', 0, 'คุมประกันครุภัณฑ์และสัญญา MA'),
+('pm/asset/vehicle_ems.php',    'asset.asset.view|asset.asset.manage|repair.repair.create', 0, 'รถพยาบาลฉุกเฉิน EMS และสมุดคุมเชื้อเพลิง'),
+('pm/inventory/disposal.php',   'inventory.material.view|inventory.material.manage', 0, 'ตัดจำหน่ายวัสดุเสื่อมสภาพและยืม-คืนเวชภัณฑ์');
 
 -- ---------- user_roles: บัญชี admin ที่ install.sql สร้างไว้ต้องได้บทบาท admin ทันที ----------
 -- ถ้าไม่มีคำสั่งนี้ บัญชี admin ที่เพิ่งติดตั้งใหม่จะไม่มีแถวใน user_roles เลย แล้วจะไปโดน
@@ -2137,9 +2570,14 @@ INSERT INTO `nav_items` (`id`, `parent_id`, `module`, `label_th`, `icon`, `url`,
 (19, 10,   'inventory',   'จ่ายของตามใบเบิก',   'fa-solid fa-box-open',         'pm/inventory/requisition_issue.php',   'inventory.requisition.issue',   33, 1),
 (68, 10,   'inventory',   'โอนวัสดุระหว่างคลัง', 'fa-solid fa-right-left',       'pm/inventory/transfer.php',            'inventory.requisition.issue|inventory.requisition.create', 22, 1),
 (69, 10,   'inventory',   'ตั้งค่าคลังวัสดุ',    'fa-solid fa-warehouse',        'pm/inventory/warehouses.php',          'inventory.material.manage',     45, 1),
+(74, 10,   'inventory',   'ตัดจำหน่ายวัสดุเสื่อมสภาพ', 'fa-solid fa-trash-can-arrow-up', 'pm/inventory/disposal.php',   'inventory.material.view|inventory.material.manage', 42, 1),
 (21, 20,   'asset',       'ค่าเสื่อมราคา',      'fa-solid fa-chart-line',       'pm/asset/depreciation.php',     'asset.asset.view|asset.depreciation.run', 10, 1),
 (22, 20,   'asset',       'ตรวจนับประจำปี',      'fa-solid fa-clipboard-check',  'pm/asset/count.php',            'asset.count.manage',           20, 1),
 (23, 20,   'asset',       'จำหน่ายพัสดุ',       'fa-solid fa-box-archive',      'pm/asset/disposal.php',         'asset.asset.manage|asset.disposal.approve', 30, 1),
+(70, 20,   'asset',       'โอนย้ายครุภัณฑ์',     'fa-solid fa-people-carry-box', 'pm/asset/transfer.php',         'asset.asset.view|asset.asset.manage', 25, 1),
+(71, 20,   'asset',       'ยืม-คืนครุภัณฑ์และ Home-Ward', 'fa-solid fa-hand-holding-medical', 'pm/asset/loan.php', 'asset.asset.view|asset.asset.manage', 28, 1),
+(72, 20,   'asset',       'ประกันและสัญญา MA',   'fa-solid fa-shield-halved',    'pm/asset/service_contract.php', 'asset.asset.view|asset.asset.manage', 35, 1),
+(73, 20,   'asset',       'รถพยาบาล EMS และเชื้อเพลิง', 'fa-solid fa-truck-medical', 'pm/asset/vehicle_ems.php', 'asset.asset.view|asset.asset.manage|repair.repair.create', 40, 1),
 (66, 20,   'asset',       'รายละเอียดครุภัณฑ์',  'fa-solid fa-circle-info',      'pm/asset/detail.php',           'asset.asset.view',             5,  0),
 (67, 20,   'asset',       'ทะเบียนครุภัณฑ์',     'fa-solid fa-boxes-stacked',    'asset_list.php',                'asset.asset.view',             1,  1),
 (31, 30,   'procurement', 'แผนจัดซื้อ',         'fa-solid fa-list-check',       'pm/procurement/plan.php',       'procurement.plan.view|procurement.plan.approve', 10, 1),

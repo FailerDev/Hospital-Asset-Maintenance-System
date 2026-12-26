@@ -94,7 +94,17 @@ function isEditor() {
     return !isAdmin() && can('repair.repair.manage');
 }
 
-// จัดการครุภัณฑ์หรืองานซ่อมได้หรือไม่
+// จัดการงานซ่อมได้หรือไม่ (แยกชัดเจนจากสิทธิ์จัดการทะเบียนครุภัณฑ์)
+function canManageRepairs(): bool {
+    return can('repair.repair.manage');
+}
+
+// จัดการทะเบียนครุภัณฑ์ได้หรือไม่ (แยกชัดเจนจากสิทธิ์จัดการงานซ่อม)
+function canManageAssets(): bool {
+    return can('asset.asset.manage');
+}
+
+// จัดการครุภัณฑ์หรืองานซ่อมได้หรือไม่ (คงไว้เพื่อความเข้ากันได้ย้อนหลัง)
 function canManage() {
     return can('repair.repair.manage') || can('asset.asset.manage');
 }
@@ -184,13 +194,15 @@ if (
     header('Retry-After: 1800');
     $msg = htmlspecialchars(getSetting('maintenance_message', 'ระบบกำลังปิดปรับปรุง กรุณากลับมาใหม่ภายหลัง'), ENT_QUOTES, 'UTF-8');
     $twHref = htmlspecialchars(publicUrl('assets/css/tailwind.min.css'), ENT_QUOTES, 'UTF-8');
+    $faHref = htmlspecialchars(publicUrl('assets/css/fontawesome.min.css'), ENT_QUOTES, 'UTF-8');
     $logoutHref = htmlspecialchars(publicUrl('logout'), ENT_QUOTES, 'UTF-8');
     echo '<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>ปิดปรับปรุงระบบ</title>'
-       . '<link rel="stylesheet" href="' . $twHref . '"></head>'
+       . '<link rel="stylesheet" href="' . $twHref . '">'
+       . '<link rel="stylesheet" href="' . $faHref . '"></head>'
        . '<body class="min-h-screen flex items-center justify-center bg-slate-50">'
        . '<div class="text-center max-w-md px-6">'
        . '<div class="w-16 h-16 mx-auto rounded-full bg-amber-100 flex items-center justify-center mb-4">'
-       . '<span class="text-3xl">🛠️</span></div>'
+       . '<i class="fa-solid fa-screwdriver-wrench text-2xl text-amber-700" aria-hidden="true"></i></div>'
        . '<h1 class="text-2xl font-semibold text-slate-900">ระบบกำลังปิดปรับปรุง</h1>'
        . '<p class="mt-3 text-slate-600">' . $msg . '</p>'
        . '<a href="' . $logoutHref . '" class="mt-6 inline-block text-sm text-slate-500 hover:text-slate-700">ออกจากระบบ</a>'

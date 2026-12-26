@@ -60,18 +60,22 @@ function dbUpgradeCheck(PDO $pdo): array
         }
     }
 
-    // ตรวจ UNIQUE KEY uniq_asset_inspection_item บน assets
+    // ตรวจดัชนี inspection_item_id บน assets (ต้องเป็น non-unique ix_asset_inspection_item และไม่มี uniq_asset_inspection_item เดิม)
     try {
-        $idxStmt = $pdo->query(
+        $hasOldUniq = (int)$pdo->query(
             "SELECT COUNT(*) FROM information_schema.STATISTICS
              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND INDEX_NAME = 'uniq_asset_inspection_item'"
-        );
-        if ((int)$idxStmt->fetchColumn() === 0) {
+        )->fetchColumn();
+        $hasNewIdx = (int)$pdo->query(
+            "SELECT COUNT(*) FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND INDEX_NAME = 'ix_asset_inspection_item'"
+        )->fetchColumn();
+        if ($hasOldUniq > 0 || $hasNewIdx === 0) {
             $issues[] = [
                 'type'   => 'missing_column',
                 'table'  => 'assets',
-                'column' => 'UNIQUE KEY uniq_asset_inspection_item',
-                'label'  => 'ดัชนี `assets.uniq_asset_inspection_item` ขาดหายไป',
+                'column' => 'KEY ix_asset_inspection_item',
+                'label'  => 'ดัชนี `assets.ix_asset_inspection_item` (non-unique รองรับแตกรายการครุภัณฑ์) ยังไม่ได้อัปเดต',
             ];
         }
     } catch (PDOException $e) {
@@ -394,6 +398,65 @@ function dbUpgradeCheck(PDO $pdo): array
                 ];
             }
         }
+
+        // ตรวจ Asset 2.0, Repair 2.0 & Modules A–F schema details
+        $auditEntType = $pdo->query(
+            "SELECT DATA_TYPE FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_logs' AND COLUMN_NAME = 'entity_id'"
+        )->fetchColumn();
+        if ($auditEntType !== false && strtolower((string)$auditEntType) !== 'bigint') {
+            $issues[] = [
+                'type'   => 'missing_column',
+                'table'  => 'audit_logs',
+                'column' => 'entity_id (bigint)',
+                'label'  => 'คอลัมน์ `audit_logs.entity_id` ต้องขยายเป็น bigint(20)',
+            ];
+        }
+
+        $repStType = $pdo->query(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'repairs' AND COLUMN_NAME = 'status'"
+        )->fetchColumn();
+        if ($repStType !== false && strpos((string)$repStType, 'รอตรวจรับงาน') === false) {
+            $issues[] = [
+                'type'   => 'missing_column',
+                'table'  => 'repairs',
+                'column' => 'status (รอตรวจรับงาน/ซ่อมไม่ได้/ยกเลิก)',
+                'label'  => 'คอลัมน์ `repairs.status` ต้องรองรับสถานะตรวจรับงานและซ่อมไม่ได้/ยกเลิก',
+            ];
+        }
+
+        if ($pdo->query("SHOW TABLES LIKE 'doc_types'")->fetchColumn()) {
+            $w1Docs = (int)$pdo->query("SELECT COUNT(*) FROM doc_types WHERE code IN ('rep','pwo','cal','atr','aln','mdsp','mln')")->fetchColumn();
+            if ($w1Docs < 7) {
+                $issues[] = [
+                    'type'  => 'missing_seed',
+                    'table' => 'doc_types',
+                    'label' => 'ชนิดเอกสารใหม่ (`rep`, `pwo`, `cal`, `atr`, `aln`, `mdsp`, `mln`) ยังไม่ครบ',
+                ];
+            }
+        }
+
+        if ($pdo->query("SHOW TABLES LIKE 'facility_locations'")->fetchColumn()) {
+            if ((int)$pdo->query("SELECT COUNT(*) FROM facility_locations")->fetchColumn() === 0) {
+                $issues[] = [
+                    'type'  => 'missing_seed',
+                    'table' => 'facility_locations',
+                    'label' => 'ข้อมูลจุดติดตั้งอาคารสถานที่เริ่มต้น (`facility_locations`) ยังว่างเปล่า',
+                ];
+            }
+        }
+
+        if ($pdo->query("SHOW TABLES LIKE 'assets'")->fetchColumn()) {
+            $unmappedCats = (int)$pdo->query("SELECT COUNT(*) FROM assets WHERE deleted_at IS NULL AND category_id IS NULL")->fetchColumn();
+            if ($unmappedCats > 0) {
+                $issues[] = [
+                    'type'  => 'missing_seed',
+                    'table' => 'assets',
+                    'label' => "พบครุภัณฑ์ที่ยังไม่ได้ผูก `category_id` / อายุใช้งานมาตรฐาน {$unmappedCats} รายการ",
+                ];
+            }
+        }
     } catch (PDOException $e) {
         // ข้ามถ้าตารางยังไม่มี
     }
@@ -465,29 +528,26 @@ function dbUpgradeApply(PDO $pdo): array
             }
         }
 
-        // 1.6 เพิ่ม UNIQUE KEY uniq_asset_inspection_item บน assets (เฉพาะเมื่อไม่มีข้อมูลซ้ำ)
+        // 1.6 แทนที่ UNIQUE KEY uniq_asset_inspection_item เดิมด้วย non-unique KEY ix_asset_inspection_item (รองรับแตกทะเบียนครุภัณฑ์ /001..N)
         try {
-            $hasIdx = (int)$pdo->query(
+            $hasOldUniq = (int)$pdo->query(
                 "SELECT COUNT(*) FROM information_schema.STATISTICS
                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND INDEX_NAME = 'uniq_asset_inspection_item'"
             )->fetchColumn();
-            if ($hasIdx === 0) {
-                $dupCount = (int)$pdo->query(
-                    "SELECT COUNT(*) FROM (
-                        SELECT inspection_item_id FROM assets
-                        WHERE inspection_item_id IS NOT NULL
-                        GROUP BY inspection_item_id HAVING COUNT(*) > 1
-                     ) d"
-                )->fetchColumn();
-                if ($dupCount === 0) {
-                    $pdo->exec("ALTER TABLE `assets` ADD UNIQUE KEY `uniq_asset_inspection_item` (`inspection_item_id`)");
-                    $applied[] = ['icon' => 'key', 'msg' => 'เพิ่ม UNIQUE KEY `assets.uniq_asset_inspection_item`'];
-                } else {
-                    $errors[] = "ข้ามการสร้าง UNIQUE KEY `assets.uniq_asset_inspection_item` เนื่องจากพบ inspection_item_id ซ้ำ {$dupCount} รายการ";
-                }
+            if ($hasOldUniq > 0) {
+                $pdo->exec("ALTER TABLE `assets` DROP INDEX `uniq_asset_inspection_item`");
+                $applied[] = ['icon' => 'key', 'msg' => 'ปลด UNIQUE KEY `assets.uniq_asset_inspection_item` เพื่อรองรับแตกทะเบียนรายชิ้น'];
+            }
+            $hasNewIdx = (int)$pdo->query(
+                "SELECT COUNT(*) FROM information_schema.STATISTICS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND INDEX_NAME = 'ix_asset_inspection_item'"
+            )->fetchColumn();
+            if ($hasNewIdx === 0) {
+                $pdo->exec("ALTER TABLE `assets` ADD KEY `ix_asset_inspection_item` (`inspection_item_id`)");
+                $applied[] = ['icon' => 'key', 'msg' => 'เพิ่ม KEY `assets.ix_asset_inspection_item`'];
             }
         } catch (PDOException $e) {
-            $errors[] = 'เพิ่ม UNIQUE KEY `assets.uniq_asset_inspection_item` ล้มเหลว: ' . $e->getMessage();
+            $errors[] = 'อัปเดตดัชนี `assets.ix_asset_inspection_item` ล้มเหลว: ' . $e->getMessage();
         }
 
         // 1.6.1 เพิ่ม UNIQUE KEY uniq_users_hash_cid บน users (เฉพาะเมื่อไม่มีข้อมูลซ้ำ)
@@ -893,6 +953,214 @@ function dbUpgradeApply(PDO $pdo): array
             $errors[] = 'Multi-Warehouse migration ล้มเหลว: ' . $e->getMessage();
         }
 
+        // 10. Asset 2.0, Smart Repair 2.0 & Modules A–F structural migrations + 501-asset accounting backfill
+        try {
+            // 10.1 Gate 4: audit_logs.entity_id -> bigint(20)
+            $auditEntType = $pdo->query(
+                "SELECT DATA_TYPE FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_logs' AND COLUMN_NAME = 'entity_id'"
+            )->fetchColumn();
+            if ($auditEntType !== false && strtolower((string)$auditEntType) !== 'bigint') {
+                $pdo->exec("ALTER TABLE `audit_logs` MODIFY COLUMN `entity_id` bigint(20) DEFAULT NULL");
+                $applied[] = ['icon' => 'columns', 'msg' => 'ขยาย `audit_logs.entity_id` เป็น bigint(20)'];
+            }
+
+            // 10.2 assets.contract_id -> int(10) unsigned + indexes
+            $astContType = $pdo->query(
+                "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND COLUMN_NAME = 'contract_id'"
+            )->fetchColumn();
+            if ($astContType !== false && stripos((string)$astContType, 'unsigned') === false) {
+                $pdo->exec("ALTER TABLE `assets` MODIFY COLUMN `contract_id` int(10) unsigned DEFAULT NULL");
+                $applied[] = ['icon' => 'columns', 'msg' => 'ปรับชนิด `assets.contract_id` เป็น int(10) unsigned'];
+            }
+            if ((int)$pdo->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assets' AND INDEX_NAME = 'ix_asset_warranty'")->fetchColumn() === 0) {
+                $pdo->exec("ALTER TABLE `assets` ADD KEY `ix_asset_warranty` (`warranty_expiry`), ADD KEY `ix_asset_risk` (`risk_level`)");
+                $applied[] = ['icon' => 'key', 'msg' => 'เพิ่มดัชนี `ix_asset_warranty` และ `ix_asset_risk` บน `assets`'];
+            }
+
+            // 10.3 repairs.status ENUM expansion + estimated_cost decimal(12,2) + indexes
+            $repStType = $pdo->query(
+                "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'repairs' AND COLUMN_NAME = 'status'"
+            )->fetchColumn();
+            if ($repStType !== false && strpos((string)$repStType, 'รอตรวจรับงาน') === false) {
+                $pdo->exec(
+                    "ALTER TABLE `repairs`
+                     MODIFY COLUMN `status` enum('รอดำเนินการ','รับงานแล้ว','กำลังซ่อม','รออะไหล่','ส่งต่อภายนอก','รอตรวจรับงาน','ซ่อมเสร็จ','ซ่อมไม่ได้','ยกเลิก') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'รอดำเนินการ',
+                     MODIFY COLUMN `estimated_cost` decimal(12,2) DEFAULT NULL"
+                );
+                $applied[] = ['icon' => 'columns', 'msg' => 'ขยาย `repairs.status` และ `repairs.estimated_cost`'];
+            }
+            if ((int)$pdo->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'repairs' AND INDEX_NAME = 'uniq_repair_docno'")->fetchColumn() === 0) {
+                $pdo->exec(
+                    "ALTER TABLE `repairs`
+                     ADD UNIQUE KEY `uniq_repair_docno` (`doc_no`),
+                     ADD KEY `ix_repair_dept` (`department_id`, `status`),
+                     ADD KEY `ix_repair_loc` (`facility_location_id`),
+                     ADD KEY `ix_repair_assigned` (`assigned_user_id`, `status`)"
+                );
+                $applied[] = ['icon' => 'key', 'msg' => 'เพิ่มดัชนี `uniq_repair_docno`, `ix_repair_dept`, `ix_repair_loc`, `ix_repair_assigned` บน `repairs`'];
+            }
+
+            // 10.4 Seed 7 new doc_types (Gate 3)
+            $insDocW1 = $pdo->prepare("INSERT IGNORE INTO `doc_types` (`code`, `label_th`, `prefix`, `module`, `sort_order`) VALUES (?, ?, ?, ?, ?)");
+            foreach ([
+                ['rep',  'ใบแจ้งซ่อมบำรุง',                    'ซบ.', 'repair',    140],
+                ['pwo',  'ใบงานบำรุงรักษาเชิงป้องกัน (PM)',    'บร.', 'repair',    145],
+                ['cal',  'ใบสอบเทียบเครื่องมือแพทย์',           'สท.', 'asset',     150],
+                ['atr',  'ใบโอนย้ายครุภัณฑ์',                  'อค.', 'asset',     155],
+                ['aln',  'ใบยืม-คืนครุภัณฑ์และอุปกรณ์การแพทย์', 'ยอ.', 'asset',     160],
+                ['mdsp', 'ใบตัดจำหน่ายวัสดุเสื่อมสภาพ',        'จว.', 'inventory', 165],
+                ['mln',  'ใบยืม-คืนเวชภัณฑ์ระหว่างหน่วยงาน',    'ยค.', 'inventory', 170],
+            ] as $dtRow) {
+                $insDocW1->execute($dtRow);
+                if ($insDocW1->rowCount() > 0) {
+                    $applied[] = ['icon' => 'file-shield', 'msg' => "เพิ่มชนิดเอกสาร `{$dtRow[0]}` ({$dtRow[2]}) {$dtRow[1]}"];
+                }
+            }
+
+            // 10.5 Seed 6 facility_locations มาตรฐานของโรงพยาบาล
+            if ((int)$pdo->query("SELECT COUNT(*) FROM `facility_locations`")->fetchColumn() === 0) {
+                $insLoc = $pdo->prepare(
+                    "INSERT IGNORE INTO `facility_locations`
+                        (`id`, `code`, `building`, `floor`, `room_name`, `department_id`, `utility_zone`, `qr_token`, `is_active`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)"
+                );
+                foreach ([
+                    [1, 'LOC-OPD-01',  'อาคารผู้ป่วยนอก',        'ชั้น 1', 'โถงผู้ป่วยนอกและจุดคัดกรอง OPD',    4,  'ปรับอากาศ/ไฟฟ้า/ทั่วไป',          'KNH-LOC-OPD-01'],
+                    [2, 'LOC-ER-01',   'อาคารอุบัติเหตุฉุกเฉิน',  'ชั้น 1', 'ห้องฉุกเฉินและอุบัติเหตุ ER',        6,  'ก๊าซทางการแพทย์/ไฟฟ้าสำรอง',       'KNH-LOC-ER-01'],
+                    [3, 'LOC-IPD-01',  'อาคารผู้ป่วยใน',          'ชั้น 2', 'หอผู้ป่วยในรวม IPD',               5,  'ประปา/ปรับอากาศ/ห้องน้ำ',          'KNH-LOC-IPD-01'],
+                    [4, 'LOC-LR-01',   'อาคารผู้ป่วยใน',          'ชั้น 1', 'ห้องคลอด LR',                      8,  'ก๊าซทางการแพทย์/ปรับอากาศ',        'KNH-LOC-LR-01'],
+                    [5, 'LOC-LAB-01',  'อาคารชันสูตรและรังสี',     'ชั้น 1', 'ห้องปฏิบัติการเทคนิคการแพทย์ LAB',    9,  'ระบบน้ำ RO/ไฟฟ้าควบคุมอุณหภูมิ',    'KNH-LOC-LAB-01'],
+                    [6, 'LOC-CSSD-01', 'อาคารสนับสนุนบริการ',     'ชั้น 1', 'อาคารซักฟอกและงานจ่ายกลาง',         23, 'ไอน้ำ/ประปา/ไฟฟ้ากำลัง',            'KNH-LOC-CSSD-01'],
+                ] as $locRow) {
+                    $insLoc->execute($locRow);
+                }
+                $applied[] = ['icon' => 'location-dot', 'msg' => 'เพิ่มข้อมูลจุดติดตั้งอาคารสถานที่เริ่มต้น 6 จุด (Location QR)'];
+            }
+
+            // 10.6 Live 501-Asset Accounting Backfill (category_id, unit_price, fiscal_year_id, asset_class, life_years, salvage_value=1.00, brand/model, risk_level)
+            $bfCat = $pdo->exec(
+                "UPDATE `assets` a
+                 JOIN `asset_categories` ac ON ac.code = a.category
+                 SET a.category_id = ac.id
+                 WHERE a.category_id IS NULL"
+            );
+            if ($bfCat > 0) {
+                $applied[] = ['icon' => 'database', 'msg' => "ผูก `assets.category_id` ตามหมวดมาตรฐาน {$bfCat} รายการ"];
+            }
+
+            $pdo->exec(
+                "UPDATE `assets`
+                 SET `unit_price` = ROUND(`price` / GREATEST(`quantity`, 1), 2)
+                 WHERE `unit_price` IS NULL AND `price` IS NOT NULL"
+            );
+
+            $pdo->exec(
+                "UPDATE `assets` a
+                 JOIN `fiscal_years` fy ON fy.year_be = COALESCE(
+                     NULLIF(a.fiscal_year, 0),
+                     IF(a.received_date IS NOT NULL, YEAR(a.received_date) + 543 + IF(MONTH(a.received_date) >= 10, 1, 0), NULL)
+                 )
+                 SET a.fiscal_year_id = fy.id
+                 WHERE a.fiscal_year_id IS NULL"
+            );
+
+            // ครุภัณฑ์ต่ำกว่าเกณฑ์ (< 10,000 บาทต่อหน่วย) -> asset_class = 'low_value', life_years = 0, salvage_value = 0.00
+            $bfLow = $pdo->exec(
+                "UPDATE `assets`
+                 SET `asset_class` = 'low_value', `life_years` = 0, `salvage_value` = 0.00
+                 WHERE `deleted_at` IS NULL
+                   AND COALESCE(`unit_price`, `price`, 0) > 0
+                   AND COALESCE(`unit_price`, `price`, 0) < 10000
+                   AND `life_years` = 0
+                   AND `asset_class` = 'capital'"
+            );
+            if ($bfLow > 0) {
+                $applied[] = ['icon' => 'tags', 'msg' => "จำแนกครุภัณฑ์ต่ำกว่าเกณฑ์ (< 10,000 บาท) จำนวน {$bfLow} รายการ"];
+            }
+
+            // ครุภัณฑ์ตามเกณฑ์ (>= 10,000 บาท หรือครุภัณฑ์หลักที่ยังไม่ตั้งอายุใช้งาน) -> เติม life_years มาตรฐาน + มูลค่าซากขั้นต่ำ 1.00 บาท
+            $bfCap = $pdo->exec(
+                "UPDATE `assets` a
+                 JOIN `asset_categories` ac ON ac.id = a.category_id
+                 SET a.life_years = ac.default_life_years,
+                     a.salvage_value = CASE
+                         WHEN ac.default_salvage_rate > 0 AND COALESCE(a.price, 0) > 0
+                             THEN ROUND(a.price * ac.default_salvage_rate / 100, 2)
+                         WHEN a.salvage_value = 0
+                             THEN 1.00
+                         ELSE a.salvage_value
+                     END
+                 WHERE a.deleted_at IS NULL
+                   AND a.asset_class = 'capital'
+                   AND a.life_years = 0
+                   AND (COALESCE(a.unit_price, a.price, 0) >= 10000 OR a.price IS NULL OR a.price = 0)"
+            );
+            if ($bfCap > 0) {
+                $applied[] = ['icon' => 'calculator', 'msg' => "เติมอายุใช้งานมาตรฐานและราคาซาก 1 บาท ให้ครุภัณฑ์ {$bfCap} รายการ"];
+            }
+
+            // Sync brand/model จากตาราง spec เดิมเข้า assets และจำแนกความเสี่ยงเครื่องมือแพทย์เริ่มต้น
+            $pdo->exec(
+                "UPDATE `assets` a
+                 JOIN `medical_specs` ms ON ms.asset_id = a.id
+                 SET a.brand = COALESCE(NULLIF(a.brand, ''), NULLIF(ms.brand, '')),
+                     a.model = COALESCE(NULLIF(a.model, ''), NULLIF(ms.model_number, ''))
+                 WHERE (a.brand IS NULL OR a.brand = '' OR a.model IS NULL OR a.model = '')"
+            );
+            $pdo->exec(
+                "UPDATE `assets` a
+                 JOIN `vehicle_specs` vs ON vs.asset_id = a.id
+                 SET a.brand = COALESCE(NULLIF(a.brand, ''), NULLIF(vs.brand, '')),
+                     a.model = COALESCE(NULLIF(a.model, ''), NULLIF(vs.model, ''))
+                 WHERE (a.brand IS NULL OR a.brand = '' OR a.model IS NULL OR a.model = '')"
+            );
+            $pdo->exec(
+                "UPDATE `assets`
+                 SET `risk_level` = CASE
+                     WHEN `name` REGEXP 'Defib|Ventilator|Infusion|Syringe|Anesthesia|Incubator|กระตุกหัวใจ|ช่วยหายใจ|ดมยา|ตู้อบ|ฟอกไต' THEN 'high'
+                     ELSE 'medium'
+                 END
+                 WHERE `category` = 'medical' AND `risk_level` = 'non_medical'"
+            );
+
+            // 10.7 Backfill repairs.department_id, fiscal_year_id และ repair_status_logs ตั้งต้น
+            $pdo->exec(
+                "UPDATE `repairs` r
+                 LEFT JOIN `assets` a ON a.id = r.asset_id
+                 LEFT JOIN `departments` d ON d.name = TRIM(r.department)
+                 LEFT JOIN `users` u ON u.id = r.user_id
+                 SET r.department_id = COALESCE(a.department_id, d.id, u.department_id)
+                 WHERE r.department_id IS NULL"
+            );
+            $pdo->exec(
+                "UPDATE `repairs` r
+                 JOIN `fiscal_years` fy ON DATE(r.created_at) BETWEEN fy.date_start AND fy.date_end
+                 SET r.fiscal_year_id = fy.id
+                 WHERE r.fiscal_year_id IS NULL"
+            );
+            $insInitLog = $pdo->exec(
+                "INSERT INTO `repair_status_logs` (`repair_id`, `from_status`, `to_status`, `actor_user_id`, `note`, `created_at`)
+                 SELECT r.id, NULL, 'รอดำเนินการ', r.user_id, 'บันทึกแจ้งซ่อมเข้าระบบ', r.created_at
+                 FROM `repairs` r
+                 WHERE NOT EXISTS (SELECT 1 FROM `repair_status_logs` l WHERE l.repair_id = r.id)"
+            );
+            if ($insInitLog > 0) {
+                $pdo->exec(
+                    "INSERT INTO `repair_status_logs` (`repair_id`, `from_status`, `to_status`, `actor_user_id`, `note`, `created_at`)
+                     SELECT r.id, 'รอดำเนินการ', r.status, NULL, r.repair_notes, COALESCE(r.completed_at, r.updated_at, r.created_at)
+                     FROM `repairs` r
+                     WHERE r.status <> 'รอดำเนินการ'
+                       AND (SELECT COUNT(*) FROM `repair_status_logs` l WHERE l.repair_id = r.id) = 1"
+                );
+                $applied[] = ['icon' => 'clock-rotate-left', 'msg' => "สร้างไทม์ไลน์ประวัติงานซ่อมย้อนหลัง {$insInitLog} รายการ"];
+            }
+        } catch (PDOException $e) {
+            $errors[] = 'Asset/Repair 2.0 migration ล้มเหลว: ' . $e->getMessage();
+        }
+
     } finally {
         $pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
     }
@@ -1049,36 +1317,54 @@ function _upgradeExpectedTables(): array
               `serial_number` varchar(100) DEFAULT NULL,
               `warranty_expiry` date DEFAULT NULL,
               `fiscal_year_id` smallint(5) unsigned DEFAULT NULL,
-              `contract_id` int(11) DEFAULT NULL,
+              `contract_id` int(10) unsigned DEFAULT NULL,
               `inspection_item_id` bigint(20) unsigned DEFAULT NULL,
+              `unit_price` decimal(12,2) DEFAULT NULL,
+              `asset_class` enum('capital','low_value','donated_non_dep') NOT NULL DEFAULT 'capital',
+              `risk_level` enum('high','medium','low','non_medical') NOT NULL DEFAULT 'non_medical',
+              `custodian_user_id` int(11) DEFAULT NULL,
+              `vendor_id` int(10) unsigned DEFAULT NULL,
+              `ma_contract_id` int(10) unsigned DEFAULT NULL,
+              `loan_status` enum('none','loaned_ward','loaned_patient','backup_in_use') NOT NULL DEFAULT 'none',
+              `unit_seq` smallint(5) unsigned DEFAULT NULL,
               PRIMARY KEY (`id`),
               UNIQUE KEY `uniq_asset_code` (`asset_code`),
-              UNIQUE KEY `uniq_asset_inspection_item` (`inspection_item_id`),
+              KEY `ix_asset_inspection_item` (`inspection_item_id`),
               KEY `idx_category` (`category`),
               KEY `idx_status` (`status`),
-              KEY `idx_assets_dept` (`department_id`)
+              KEY `idx_assets_dept` (`department_id`),
+              KEY `ix_asset_warranty` (`warranty_expiry`),
+              KEY `ix_asset_risk` (`risk_level`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
             'columns' => [
-                'asset_code'         => "ALTER TABLE `assets` ADD COLUMN `asset_code` varchar(100) DEFAULT NULL",
-                'responsible_person' => "ALTER TABLE `assets` ADD COLUMN `responsible_person` varchar(255) NOT NULL DEFAULT ''",
-                'department_id'      => "ALTER TABLE `assets` ADD COLUMN `department_id` int(11) DEFAULT NULL",
-                'fiscal_year'        => "ALTER TABLE `assets` ADD COLUMN `fiscal_year` int(11) DEFAULT NULL",
-                'received_date'      => "ALTER TABLE `assets` ADD COLUMN `received_date` date DEFAULT NULL",
-                'notes'              => "ALTER TABLE `assets` ADD COLUMN `notes` text",
-                'deleted_at'         => "ALTER TABLE `assets` ADD COLUMN `deleted_at` timestamp NULL DEFAULT NULL",
-                'category_id'          => "ALTER TABLE `assets` ADD COLUMN `category_id` smallint(5) unsigned DEFAULT NULL",
-                'life_years'            => "ALTER TABLE `assets` ADD COLUMN `life_years` smallint(5) unsigned NOT NULL DEFAULT 0",
-                'salvage_value'         => "ALTER TABLE `assets` ADD COLUMN `salvage_value` decimal(12,2) NOT NULL DEFAULT 0.00",
-                'depreciation_method'   => "ALTER TABLE `assets` ADD COLUMN `depreciation_method` enum('straight_line') NOT NULL DEFAULT 'straight_line'",
-                'funding_source_id'     => "ALTER TABLE `assets` ADD COLUMN `funding_source_id` smallint(5) unsigned DEFAULT NULL",
-                'acquisition_type'      => "ALTER TABLE `assets` ADD COLUMN `acquisition_type` varchar(30) DEFAULT NULL",
-                'brand'                 => "ALTER TABLE `assets` ADD COLUMN `brand` varchar(100) DEFAULT NULL",
-                'model'                 => "ALTER TABLE `assets` ADD COLUMN `model` varchar(100) DEFAULT NULL",
-                'serial_number'         => "ALTER TABLE `assets` ADD COLUMN `serial_number` varchar(100) DEFAULT NULL",
-                'warranty_expiry'       => "ALTER TABLE `assets` ADD COLUMN `warranty_expiry` date DEFAULT NULL",
-                'fiscal_year_id'        => "ALTER TABLE `assets` ADD COLUMN `fiscal_year_id` smallint(5) unsigned DEFAULT NULL",
-                'contract_id'           => "ALTER TABLE `assets` ADD COLUMN `contract_id` int(11) DEFAULT NULL",
-                'inspection_item_id'    => "ALTER TABLE `assets` ADD COLUMN `inspection_item_id` bigint(20) unsigned DEFAULT NULL",
+                'asset_code'          => "ALTER TABLE `assets` ADD COLUMN `asset_code` varchar(100) DEFAULT NULL",
+                'responsible_person'  => "ALTER TABLE `assets` ADD COLUMN `responsible_person` varchar(255) NOT NULL DEFAULT ''",
+                'department_id'       => "ALTER TABLE `assets` ADD COLUMN `department_id` int(11) DEFAULT NULL",
+                'fiscal_year'         => "ALTER TABLE `assets` ADD COLUMN `fiscal_year` int(11) DEFAULT NULL",
+                'received_date'       => "ALTER TABLE `assets` ADD COLUMN `received_date` date DEFAULT NULL",
+                'notes'               => "ALTER TABLE `assets` ADD COLUMN `notes` text",
+                'deleted_at'          => "ALTER TABLE `assets` ADD COLUMN `deleted_at` timestamp NULL DEFAULT NULL",
+                'category_id'         => "ALTER TABLE `assets` ADD COLUMN `category_id` smallint(5) unsigned DEFAULT NULL",
+                'life_years'          => "ALTER TABLE `assets` ADD COLUMN `life_years` smallint(5) unsigned NOT NULL DEFAULT 0",
+                'salvage_value'       => "ALTER TABLE `assets` ADD COLUMN `salvage_value` decimal(12,2) NOT NULL DEFAULT 0.00",
+                'depreciation_method' => "ALTER TABLE `assets` ADD COLUMN `depreciation_method` enum('straight_line') NOT NULL DEFAULT 'straight_line'",
+                'funding_source_id'   => "ALTER TABLE `assets` ADD COLUMN `funding_source_id` smallint(5) unsigned DEFAULT NULL",
+                'acquisition_type'    => "ALTER TABLE `assets` ADD COLUMN `acquisition_type` varchar(30) DEFAULT NULL",
+                'brand'               => "ALTER TABLE `assets` ADD COLUMN `brand` varchar(100) DEFAULT NULL",
+                'model'               => "ALTER TABLE `assets` ADD COLUMN `model` varchar(100) DEFAULT NULL",
+                'serial_number'       => "ALTER TABLE `assets` ADD COLUMN `serial_number` varchar(100) DEFAULT NULL",
+                'warranty_expiry'     => "ALTER TABLE `assets` ADD COLUMN `warranty_expiry` date DEFAULT NULL",
+                'fiscal_year_id'      => "ALTER TABLE `assets` ADD COLUMN `fiscal_year_id` smallint(5) unsigned DEFAULT NULL",
+                'contract_id'         => "ALTER TABLE `assets` ADD COLUMN `contract_id` int(10) unsigned DEFAULT NULL",
+                'inspection_item_id'  => "ALTER TABLE `assets` ADD COLUMN `inspection_item_id` bigint(20) unsigned DEFAULT NULL",
+                'unit_price'          => "ALTER TABLE `assets` ADD COLUMN `unit_price` decimal(12,2) DEFAULT NULL",
+                'asset_class'         => "ALTER TABLE `assets` ADD COLUMN `asset_class` enum('capital','low_value','donated_non_dep') NOT NULL DEFAULT 'capital'",
+                'risk_level'          => "ALTER TABLE `assets` ADD COLUMN `risk_level` enum('high','medium','low','non_medical') NOT NULL DEFAULT 'non_medical'",
+                'custodian_user_id'   => "ALTER TABLE `assets` ADD COLUMN `custodian_user_id` int(11) DEFAULT NULL",
+                'vendor_id'           => "ALTER TABLE `assets` ADD COLUMN `vendor_id` int(10) unsigned DEFAULT NULL",
+                'ma_contract_id'      => "ALTER TABLE `assets` ADD COLUMN `ma_contract_id` int(10) unsigned DEFAULT NULL",
+                'loan_status'         => "ALTER TABLE `assets` ADD COLUMN `loan_status` enum('none','loaned_ward','loaned_patient','backup_in_use') NOT NULL DEFAULT 'none'",
+                'unit_seq'            => "ALTER TABLE `assets` ADD COLUMN `unit_seq` smallint(5) unsigned DEFAULT NULL",
             ],
         ],
 
@@ -1144,7 +1430,12 @@ function _upgradeExpectedTables(): array
         'repairs' => [
             'create_sql' => "CREATE TABLE IF NOT EXISTS `repairs` (
               `id` int(11) NOT NULL AUTO_INCREMENT,
+              `doc_no` varchar(40) DEFAULT NULL,
+              `fiscal_year_id` smallint(5) unsigned DEFAULT NULL,
+              `repair_type` enum('asset','facility','it_service','pm_followup') NOT NULL DEFAULT 'asset',
               `asset_id` int(11) DEFAULT NULL,
+              `facility_location_id` int(10) unsigned DEFAULT NULL,
+              `department_id` int(11) DEFAULT NULL,
               `staff_name` varchar(255) NOT NULL DEFAULT '',
               `contact_phone` varchar(20) DEFAULT NULL,
               `department` varchar(255) DEFAULT NULL,
@@ -1153,22 +1444,47 @@ function _upgradeExpectedTables(): array
               `asset_category_label` varchar(100) NOT NULL DEFAULT '',
               `serial_number` varchar(100) NOT NULL DEFAULT '',
               `urgency` enum('ปกติ','ด่วน','ด่วนมาก') NOT NULL DEFAULT 'ปกติ',
-              `problem_description` text,
-              `status` enum('รอดำเนินการ','รับงานแล้ว','กำลังซ่อม','รออะไหล่','ส่งต่อภายนอก','ซ่อมเสร็จ') NOT NULL DEFAULT 'รอดำเนินการ',
+              `clinical_impact` enum('none','degraded','patient_critical') NOT NULL DEFAULT 'none',
+              `problem_description` mediumtext,
+              `status` enum('รอดำเนินการ','รับงานแล้ว','กำลังซ่อม','รออะไหล่','ส่งต่อภายนอก','รอตรวจรับงาน','ซ่อมเสร็จ','ซ่อมไม่ได้','ยกเลิก') NOT NULL DEFAULT 'รอดำเนินการ',
               `assigned_to` varchar(255) DEFAULT NULL,
-              `repair_notes` text,
-              `estimated_cost` decimal(10,2) DEFAULT NULL,
+              `assigned_user_id` int(11) DEFAULT NULL,
+              `repair_notes` mediumtext,
+              `root_cause` varchar(255) DEFAULT NULL,
+              `estimated_cost` decimal(12,2) DEFAULT NULL,
+              `external_labor_cost` decimal(12,2) NOT NULL DEFAULT '0.00',
+              `external_parts_cost` decimal(12,2) NOT NULL DEFAULT '0.00',
               `external_vendor` varchar(255) DEFAULT NULL,
+              `vendor_id` int(10) unsigned DEFAULT NULL,
+              `is_warranty_claim` tinyint(1) NOT NULL DEFAULT '0',
+              `service_contract_id` int(10) unsigned DEFAULT NULL,
+              `downtime_start` datetime DEFAULT NULL,
+              `downtime_end` datetime DEFAULT NULL,
+              `replacement_loan_id` bigint(20) unsigned DEFAULT NULL,
+              `acknowledged_at` datetime DEFAULT NULL,
+              `started_at` datetime DEFAULT NULL,
               `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
               `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
               `completed_at` timestamp NULL DEFAULT NULL,
+              `verified_by` int(11) DEFAULT NULL,
+              `verified_at` datetime DEFAULT NULL,
+              `satisfaction_score` tinyint(3) unsigned DEFAULT NULL,
               `user_id` int(11) DEFAULT NULL,
               PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_repair_docno` (`doc_no`),
               KEY `idx_asset_id` (`asset_id`),
               KEY `idx_user_id` (`user_id`),
-              KEY `idx_status` (`status`)
+              KEY `idx_status` (`status`),
+              KEY `ix_repair_dept` (`department_id`,`status`),
+              KEY `ix_repair_loc` (`facility_location_id`),
+              KEY `ix_repair_assigned` (`assigned_user_id`,`status`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
             'columns' => [
+                'doc_no'               => "ALTER TABLE `repairs` ADD COLUMN `doc_no` varchar(40) DEFAULT NULL",
+                'fiscal_year_id'       => "ALTER TABLE `repairs` ADD COLUMN `fiscal_year_id` smallint(5) unsigned DEFAULT NULL",
+                'repair_type'          => "ALTER TABLE `repairs` ADD COLUMN `repair_type` enum('asset','facility','it_service','pm_followup') NOT NULL DEFAULT 'asset'",
+                'facility_location_id' => "ALTER TABLE `repairs` ADD COLUMN `facility_location_id` int(10) unsigned DEFAULT NULL",
+                'department_id'        => "ALTER TABLE `repairs` ADD COLUMN `department_id` int(11) DEFAULT NULL",
                 'staff_name'           => "ALTER TABLE `repairs` ADD COLUMN `staff_name` varchar(255) NOT NULL DEFAULT ''",
                 'contact_phone'        => "ALTER TABLE `repairs` ADD COLUMN `contact_phone` varchar(20) DEFAULT NULL",
                 'department'           => "ALTER TABLE `repairs` ADD COLUMN `department` varchar(255) DEFAULT NULL",
@@ -1176,9 +1492,25 @@ function _upgradeExpectedTables(): array
                 'model'                => "ALTER TABLE `repairs` ADD COLUMN `model` varchar(255) NOT NULL DEFAULT ''",
                 'asset_category_label' => "ALTER TABLE `repairs` ADD COLUMN `asset_category_label` varchar(100) NOT NULL DEFAULT ''",
                 'serial_number'        => "ALTER TABLE `repairs` ADD COLUMN `serial_number` varchar(100) NOT NULL DEFAULT ''",
-                'estimated_cost'       => "ALTER TABLE `repairs` ADD COLUMN `estimated_cost` decimal(10,2) DEFAULT NULL",
+                'clinical_impact'      => "ALTER TABLE `repairs` ADD COLUMN `clinical_impact` enum('none','degraded','patient_critical') NOT NULL DEFAULT 'none'",
+                'assigned_user_id'     => "ALTER TABLE `repairs` ADD COLUMN `assigned_user_id` int(11) DEFAULT NULL",
+                'root_cause'           => "ALTER TABLE `repairs` ADD COLUMN `root_cause` varchar(255) DEFAULT NULL",
+                'estimated_cost'       => "ALTER TABLE `repairs` ADD COLUMN `estimated_cost` decimal(12,2) DEFAULT NULL",
+                'external_labor_cost'  => "ALTER TABLE `repairs` ADD COLUMN `external_labor_cost` decimal(12,2) NOT NULL DEFAULT '0.00'",
+                'external_parts_cost'  => "ALTER TABLE `repairs` ADD COLUMN `external_parts_cost` decimal(12,2) NOT NULL DEFAULT '0.00'",
                 'external_vendor'      => "ALTER TABLE `repairs` ADD COLUMN `external_vendor` varchar(255) DEFAULT NULL",
+                'vendor_id'            => "ALTER TABLE `repairs` ADD COLUMN `vendor_id` int(10) unsigned DEFAULT NULL",
+                'is_warranty_claim'    => "ALTER TABLE `repairs` ADD COLUMN `is_warranty_claim` tinyint(1) NOT NULL DEFAULT '0'",
+                'service_contract_id'  => "ALTER TABLE `repairs` ADD COLUMN `service_contract_id` int(10) unsigned DEFAULT NULL",
+                'downtime_start'       => "ALTER TABLE `repairs` ADD COLUMN `downtime_start` datetime DEFAULT NULL",
+                'downtime_end'         => "ALTER TABLE `repairs` ADD COLUMN `downtime_end` datetime DEFAULT NULL",
+                'replacement_loan_id'  => "ALTER TABLE `repairs` ADD COLUMN `replacement_loan_id` bigint(20) unsigned DEFAULT NULL",
+                'acknowledged_at'      => "ALTER TABLE `repairs` ADD COLUMN `acknowledged_at` datetime DEFAULT NULL",
+                'started_at'           => "ALTER TABLE `repairs` ADD COLUMN `started_at` datetime DEFAULT NULL",
                 'completed_at'         => "ALTER TABLE `repairs` ADD COLUMN `completed_at` timestamp NULL DEFAULT NULL",
+                'verified_by'          => "ALTER TABLE `repairs` ADD COLUMN `verified_by` int(11) DEFAULT NULL",
+                'verified_at'          => "ALTER TABLE `repairs` ADD COLUMN `verified_at` datetime DEFAULT NULL",
+                'satisfaction_score'   => "ALTER TABLE `repairs` ADD COLUMN `satisfaction_score` tinyint(3) unsigned DEFAULT NULL",
                 'user_id'              => "ALTER TABLE `repairs` ADD COLUMN `user_id` int(11) DEFAULT NULL",
             ],
         ],
@@ -1209,7 +1541,7 @@ function _upgradeExpectedTables(): array
               `username` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
               `action` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
               `entity_type` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-              `entity_id` int(11) DEFAULT NULL,
+              `entity_id` bigint(20) DEFAULT NULL,
               `description` text COLLATE utf8mb4_unicode_ci,
               `ip` varchar(45) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
               `user_agent` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1223,7 +1555,7 @@ function _upgradeExpectedTables(): array
             'columns' => [
                 'username'    => "ALTER TABLE `audit_logs` ADD COLUMN `username` varchar(50) DEFAULT NULL",
                 'entity_type' => "ALTER TABLE `audit_logs` ADD COLUMN `entity_type` varchar(40) DEFAULT NULL",
-                'entity_id'   => "ALTER TABLE `audit_logs` ADD COLUMN `entity_id` int(11) DEFAULT NULL",
+                'entity_id'   => "ALTER TABLE `audit_logs` ADD COLUMN `entity_id` bigint(20) DEFAULT NULL",
                 'ip'          => "ALTER TABLE `audit_logs` ADD COLUMN `ip` varchar(45) DEFAULT NULL",
                 'user_agent'  => "ALTER TABLE `audit_logs` ADD COLUMN `user_agent` varchar(255) DEFAULT NULL",
             ],
@@ -2752,6 +3084,413 @@ function _upgradeExpectedTables(): array
             'columns' => [],
         ],
 
+        // ---------- Smart Repair 2.0, HA Calibration/PM, Asset Transfers/Loans, Service Contracts, Stock Disposal & Vehicle EMS ----------
+        'repair_status_logs' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `repair_status_logs` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `repair_id` int(11) NOT NULL,
+              `from_status` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `to_status` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `actor_user_id` int(11) DEFAULT NULL,
+              `assigned_user_id` int(11) DEFAULT NULL,
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `ix_rslog_repair` (`repair_id`, `created_at`),
+              CONSTRAINT `fk_rslog_repair` FOREIGN KEY (`repair_id`) REFERENCES `repairs` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_rslog_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'facility_locations' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `facility_locations` (
+              `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+              `code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `building` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+              `floor` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `room_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `department_id` int(11) DEFAULT NULL,
+              `utility_zone` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `qr_token` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `is_active` tinyint(1) NOT NULL DEFAULT '1',
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_facloc_code` (`code`),
+              UNIQUE KEY `uniq_facloc_token` (`qr_token`),
+              KEY `ix_facloc_dept` (`department_id`, `is_active`),
+              CONSTRAINT `fk_facloc_dept` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'pm_schedules' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `pm_schedules` (
+              `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+              `target_type` enum('asset','facility') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'asset',
+              `asset_id` int(11) DEFAULT NULL,
+              `facility_location_id` int(10) unsigned DEFAULT NULL,
+              `title` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `interval_months` smallint(5) unsigned NOT NULL DEFAULT '6',
+              `responsible_team` enum('biomed','it','facility','vehicle') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'biomed',
+              `assigned_user_id` int(11) DEFAULT NULL,
+              `checklist_text` text COLLATE utf8mb4_unicode_ci,
+              `last_done_date` date DEFAULT NULL,
+              `next_due_date` date NOT NULL,
+              `is_active` tinyint(1) NOT NULL DEFAULT '1',
+              `created_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `ix_pmsched_due` (`is_active`, `next_due_date`),
+              KEY `ix_pmsched_asset` (`asset_id`),
+              KEY `ix_pmsched_loc` (`facility_location_id`),
+              CONSTRAINT `fk_pmsched_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_pmsched_loc` FOREIGN KEY (`facility_location_id`) REFERENCES `facility_locations` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_pmsched_user` FOREIGN KEY (`assigned_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'pm_logs' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `pm_logs` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `fiscal_year_id` smallint(5) unsigned NOT NULL,
+              `schedule_id` int(10) unsigned DEFAULT NULL,
+              `asset_id` int(11) DEFAULT NULL,
+              `facility_location_id` int(10) unsigned DEFAULT NULL,
+              `performed_date` date NOT NULL,
+              `performed_by` int(11) DEFAULT NULL,
+              `performer_name` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `vendor_id` int(10) unsigned DEFAULT NULL,
+              `checklist_result_text` text COLLATE utf8mb4_unicode_ci,
+              `result` enum('pass','conditional','fail_needs_repair') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass',
+              `followup_repair_id` int(11) DEFAULT NULL,
+              `cost` decimal(12,2) NOT NULL DEFAULT '0.00',
+              `next_due_date` date DEFAULT NULL,
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_pmlog_docno` (`doc_no`),
+              KEY `ix_pmlog_asset` (`asset_id`, `performed_date`),
+              KEY `ix_pmlog_sched` (`schedule_id`),
+              CONSTRAINT `fk_pmlog_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_pmlog_sched` FOREIGN KEY (`schedule_id`) REFERENCES `pm_schedules` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+              CONSTRAINT `fk_pmlog_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_pmlog_loc` FOREIGN KEY (`facility_location_id`) REFERENCES `facility_locations` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'asset_calibrations' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `asset_calibrations` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `fiscal_year_id` smallint(5) unsigned NOT NULL,
+              `asset_id` int(11) NOT NULL,
+              `calibration_date` date NOT NULL,
+              `next_calibration_date` date NOT NULL,
+              `performed_by_type` enum('moph_me','external_agency','in_house') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'moph_me',
+              `vendor_id` int(10) unsigned DEFAULT NULL,
+              `agency_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `certificate_no` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `sticker_code` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `tolerance_summary` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `electrical_safety_pass` tinyint(1) NOT NULL DEFAULT '1',
+              `result` enum('pass','adjusted_pass','fail_out_of_service') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pass',
+              `followup_repair_id` int(11) DEFAULT NULL,
+              `cost` decimal(12,2) NOT NULL DEFAULT '0.00',
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `recorded_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_assetcal_docno` (`doc_no`),
+              KEY `ix_assetcal_asset` (`asset_id`, `calibration_date`),
+              KEY `ix_assetcal_next` (`next_calibration_date`),
+              CONSTRAINT `fk_assetcal_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_assetcal_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_assetcal_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+              CONSTRAINT `fk_assetcal_user` FOREIGN KEY (`recorded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'asset_transfers' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `asset_transfers` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `fiscal_year_id` smallint(5) unsigned NOT NULL,
+              `transfer_date` date NOT NULL,
+              `from_department_id` int(11) DEFAULT NULL,
+              `to_department_id` int(11) NOT NULL,
+              `to_location` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `to_custodian_user_id` int(11) DEFAULT NULL,
+              `to_responsible_person` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+              `source_count_id` bigint(20) unsigned DEFAULT NULL,
+              `reason` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `status` enum('pending','approved','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+              `created_by` int(11) DEFAULT NULL,
+              `decided_by` int(11) DEFAULT NULL,
+              `decided_at` datetime DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_assettrn_docno` (`doc_no`),
+              KEY `ix_assettrn_status` (`status`, `transfer_date`),
+              KEY `ix_assettrn_to_dept` (`to_department_id`),
+              CONSTRAINT `fk_assettrn_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_assettrn_from_dept` FOREIGN KEY (`from_department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+              CONSTRAINT `fk_assettrn_to_dept` FOREIGN KEY (`to_department_id`) REFERENCES `departments` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_assettrn_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'asset_transfer_items' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `asset_transfer_items` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `transfer_id` bigint(20) unsigned NOT NULL,
+              `asset_id` int(11) NOT NULL,
+              `from_department_id` int(11) DEFAULT NULL,
+              `from_location` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `from_responsible_person` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_assettrni_pair` (`transfer_id`, `asset_id`),
+              KEY `ix_assettrni_asset` (`asset_id`),
+              CONSTRAINT `fk_assettrni_transfer` FOREIGN KEY (`transfer_id`) REFERENCES `asset_transfers` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_assettrni_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'asset_loans' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `asset_loans` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `fiscal_year_id` smallint(5) unsigned NOT NULL,
+              `loan_kind` enum('inter_ward','repair_backup','patient_homeward') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'inter_ward',
+              `asset_id` int(11) NOT NULL,
+              `from_department_id` int(11) DEFAULT NULL,
+              `borrower_department_id` int(11) DEFAULT NULL,
+              `borrower_user_id` int(11) DEFAULT NULL,
+              `borrower_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `borrower_phone` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `patient_hn` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `patient_cid_hash` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `caregiver_address` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `linked_repair_id` int(11) DEFAULT NULL,
+              `loan_date` datetime NOT NULL,
+              `due_date` date NOT NULL,
+              `returned_at` datetime DEFAULT NULL,
+              `returned_to_user_id` int(11) DEFAULT NULL,
+              `out_condition` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `return_condition` enum('good','needs_cleaning','damaged') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `status` enum('active','returned','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active',
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `created_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_assetloan_docno` (`doc_no`),
+              KEY `ix_assetloan_asset` (`asset_id`, `status`),
+              KEY `ix_assetloan_due` (`status`, `due_date`),
+              CONSTRAINT `fk_assetloan_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_assetloan_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_assetloan_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'asset_service_contracts' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `asset_service_contracts` (
+              `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+              `contract_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `coverage_type` enum('warranty','full_ma','preventive_only','labor_only') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'full_ma',
+              `contract_id` int(10) unsigned DEFAULT NULL,
+              `vendor_id` int(10) unsigned DEFAULT NULL,
+              `vendor_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `vendor_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `start_date` date NOT NULL,
+              `end_date` date NOT NULL,
+              `contract_amount` decimal(14,2) NOT NULL DEFAULT '0.00',
+              `pm_visits_per_year` tinyint(3) unsigned NOT NULL DEFAULT '2',
+              `response_sla_hours` smallint(5) unsigned NOT NULL DEFAULT '24',
+              `status` enum('active','expired','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active',
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `created_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_asc_code` (`contract_code`),
+              KEY `ix_asc_dates` (`status`, `end_date`),
+              CONSTRAINT `fk_asc_contract` FOREIGN KEY (`contract_id`) REFERENCES `contracts` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+              CONSTRAINT `fk_asc_vendor` FOREIGN KEY (`vendor_id`) REFERENCES `vendors` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'asset_service_contract_items' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `asset_service_contract_items` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `service_contract_id` int(10) unsigned NOT NULL,
+              `asset_id` int(11) NOT NULL,
+              `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_asci_pair` (`service_contract_id`, `asset_id`),
+              KEY `ix_asci_asset` (`asset_id`),
+              CONSTRAINT `fk_asci_sc` FOREIGN KEY (`service_contract_id`) REFERENCES `asset_service_contracts` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_asci_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'stock_disposals' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `stock_disposals` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `warehouse_id` smallint(5) unsigned NOT NULL DEFAULT '1',
+              `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `fiscal_year_id` smallint(5) unsigned NOT NULL,
+              `disposal_date` date NOT NULL,
+              `disposal_reason` enum('expired','damaged','recalled','obsolete','qc_failed') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'expired',
+              `committee_id` int(10) unsigned DEFAULT NULL,
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `status` enum('pending','approved','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+              `total_value` decimal(14,2) NOT NULL DEFAULT '0.00',
+              `created_by` int(11) DEFAULT NULL,
+              `approved_by` int(11) DEFAULT NULL,
+              `approved_at` datetime DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_stkdisp_docno` (`doc_no`),
+              KEY `ix_stkdisp_wh_status` (`warehouse_id`, `status`, `disposal_date`),
+              CONSTRAINT `fk_stkdisp_wh` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_stkdisp_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_stkdisp_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'stock_disposal_items' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `stock_disposal_items` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `disposal_id` bigint(20) unsigned NOT NULL,
+              `material_id` int(10) unsigned NOT NULL,
+              `lot_id` bigint(20) unsigned NOT NULL,
+              `qty` decimal(12,3) NOT NULL,
+              `unit_cost` decimal(12,4) NOT NULL DEFAULT '0.0000',
+              `line_value` decimal(14,2) NOT NULL DEFAULT '0.00',
+              `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              PRIMARY KEY (`id`),
+              KEY `ix_stkdispi_disp` (`disposal_id`),
+              KEY `ix_stkdispi_lot` (`lot_id`),
+              CONSTRAINT `fk_stkdispi_disp` FOREIGN KEY (`disposal_id`) REFERENCES `stock_disposals` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_stkdispi_mat` FOREIGN KEY (`material_id`) REFERENCES `materials` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'stock_loans' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `stock_loans` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `doc_no` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `fiscal_year_id` smallint(5) unsigned NOT NULL,
+              `warehouse_id` smallint(5) unsigned NOT NULL DEFAULT '1',
+              `direction` enum('lend_out','borrow_in') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'lend_out',
+              `partner_hospital` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `material_id` int(10) unsigned NOT NULL,
+              `source_lot_id` bigint(20) unsigned DEFAULT NULL,
+              `return_lot_id` bigint(20) unsigned DEFAULT NULL,
+              `qty` decimal(12,3) NOT NULL,
+              `qty_settled` decimal(12,3) NOT NULL DEFAULT '0.000',
+              `unit_cost` decimal(12,4) NOT NULL DEFAULT '0.0000',
+              `loan_date` date NOT NULL,
+              `due_date` date DEFAULT NULL,
+              `settled_date` date DEFAULT NULL,
+              `status` enum('open','settled','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `created_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              UNIQUE KEY `uniq_stkloan_docno` (`doc_no`),
+              KEY `ix_stkloan_wh_status` (`warehouse_id`, `status`),
+              CONSTRAINT `fk_stkloan_fy` FOREIGN KEY (`fiscal_year_id`) REFERENCES `fiscal_years` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_stkloan_wh` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+              CONSTRAINT `fk_stkloan_mat` FOREIGN KEY (`material_id`) REFERENCES `materials` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'vehicle_readiness_checks' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `vehicle_readiness_checks` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `asset_id` int(11) NOT NULL,
+              `check_date` date NOT NULL,
+              `shift_name` enum('เช้า','บ่าย','ดึก') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'เช้า',
+              `mileage` int(11) DEFAULT NULL,
+              `fuel_level` enum('full','three_quarters','half','quarter','low') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'full',
+              `oxygen_psi` int(11) DEFAULT NULL,
+              `defib_ok` tinyint(1) NOT NULL DEFAULT '1',
+              `suction_ok` tinyint(1) NOT NULL DEFAULT '1',
+              `siren_light_ok` tinyint(1) NOT NULL DEFAULT '1',
+              `tire_brake_ok` tinyint(1) NOT NULL DEFAULT '1',
+              `overall_ready` tinyint(1) NOT NULL DEFAULT '1',
+              `followup_repair_id` int(11) DEFAULT NULL,
+              `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `checked_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `ix_vrc_asset_date` (`asset_id`, `check_date`),
+              CONSTRAINT `fk_vrc_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_vrc_user` FOREIGN KEY (`checked_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'vehicle_trips' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `vehicle_trips` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `asset_id` int(11) NOT NULL,
+              `trip_type` enum('ems_refer','official','community','supply') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ems_refer',
+              `destination` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `purpose` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `driver_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+              `depart_at` datetime NOT NULL,
+              `return_at` datetime DEFAULT NULL,
+              `odometer_start` int(11) NOT NULL,
+              `odometer_end` int(11) DEFAULT NULL,
+              `distance_km` int(11) DEFAULT NULL,
+              `status` enum('in_transit','completed','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'in_transit',
+              `created_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `ix_vtrip_asset` (`asset_id`, `depart_at`),
+              CONSTRAINT `fk_vtrip_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_vtrip_user` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'vehicle_fuel_logs' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `vehicle_fuel_logs` (
+              `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+              `asset_id` int(11) NOT NULL,
+              `fill_date` date NOT NULL,
+              `odometer` int(11) NOT NULL,
+              `liters` decimal(10,3) NOT NULL,
+              `price_per_liter` decimal(10,3) NOT NULL DEFAULT '0.000',
+              `total_cost` decimal(12,2) NOT NULL,
+              `km_per_liter` decimal(8,2) DEFAULT NULL,
+              `station_or_receipt` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `recorded_by` int(11) DEFAULT NULL,
+              `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (`id`),
+              KEY `ix_vfuel_asset` (`asset_id`, `fill_date`),
+              CONSTRAINT `fk_vfuel_asset` FOREIGN KEY (`asset_id`) REFERENCES `assets` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_vfuel_user` FOREIGN KEY (`recorded_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
     ];
 }
 
@@ -2869,12 +3608,18 @@ function _upgradeRequiredPagePermissions(): array
         'auth_thaid.php'                       => [null, 1, 'เข้าสู่ระบบด้วย ThaiD (ก่อนล็อกอิน)'],
         'auth_thaid_callback.php'              => [null, 1, 'Callback สำหรับ ThaiD OAuth'],
         'repair_settings.php'                  => ['repair.repair.manage', 0, 'ตั้งค่าเอกสารราชการของระบบแจ้งซ่อม'],
+        'repair_locations.php'                 => ['repair.repair.manage', 0, 'จุดติดตั้งและอาคารสถานที่ QR'],
         'api/test_telegram.php'                => ['system.settings.manage', 0, 'ทดสอบส่งข้อความแจ้งเตือน Telegram'],
         'api/test_moph_notify.php'             => ['system.settings.manage', 0, 'ทดสอบการเชื่อมต่อ MOPH Notify'],
         'pm/inventory/requisition_view.php'    => ['inventory.requisition.create|inventory.requisition.approve|inventory.requisition.issue|inventory.receipt.create|inventory.material.view', 0, 'ดูรายละเอียดใบเบิก'],
         'pm/inventory/warehouses.php'          => ['inventory.material.manage', 0, 'ตั้งค่าคลังและสิทธิ์ประจำคลัง'],
         'pm/inventory/transfer.php'            => ['inventory.requisition.issue|inventory.requisition.create', 0, 'โอนวัสดุระหว่างคลัง'],
+        'pm/inventory/disposal.php'            => ['inventory.material.view|inventory.material.manage', 0, 'ตัดจำหน่ายวัสดุเสื่อมสภาพและยืม-คืนเวชภัณฑ์'],
         'pm/asset/disposal.php'                => ['asset.asset.manage|asset.disposal.approve|asset.asset.view', 0, 'ยื่นขอจำหน่ายพัสดุ + ดู/อนุมัติคำขอ'],
+        'pm/asset/transfer.php'                => ['asset.asset.view|asset.asset.manage', 0, 'โอนย้ายครุภัณฑ์ข้ามหน่วยงาน'],
+        'pm/asset/loan.php'                    => ['asset.asset.view|asset.asset.manage', 0, 'ยืม-คืนครุภัณฑ์และอุปกรณ์ Home-Ward'],
+        'pm/asset/service_contract.php'        => ['asset.asset.view|asset.asset.manage', 0, 'คุมประกันครุภัณฑ์และสัญญา MA'],
+        'pm/asset/vehicle_ems.php'             => ['asset.asset.view|asset.asset.manage|repair.repair.create', 0, 'รถพยาบาลฉุกเฉิน EMS และสมุดคุมเชื้อเพลิง'],
         'pm/procurement/plan.php'              => ['procurement.plan.view|procurement.plan.approve', 0, 'แผนจัดซื้อจัดจ้างประจำปี'],
         'pm/procurement/request.php'           => ['procurement.request.create|procurement.request.approve|procurement.plan.view', 0, 'รายงานขอซื้อขอจ้าง'],
         'pm/contract/inspection.php'           => ['core.index.view', 0, 'ตรวจรับพัสดุ (เปิดให้กรรมการที่แต่งตั้งลงนามได้)'],
@@ -2889,8 +3634,13 @@ function _upgradeRequiredNavItems(): array
         ['id' => 19, 'parent_id' => 10, 'module' => 'inventory',   'label_th' => 'จ่ายของตามใบเบิก',   'icon' => 'fa-solid fa-box-open',       'url' => 'pm/inventory/requisition_issue.php',   'permission_code' => 'inventory.requisition.issue',   'sort_order' => 33, 'is_active' => 1],
         ['id' => 68, 'parent_id' => 10, 'module' => 'inventory',   'label_th' => 'โอนวัสดุระหว่างคลัง', 'icon' => 'fa-solid fa-right-left',     'url' => 'pm/inventory/transfer.php',            'permission_code' => 'inventory.requisition.issue|inventory.requisition.create', 'sort_order' => 22, 'is_active' => 1],
         ['id' => 69, 'parent_id' => 10, 'module' => 'inventory',   'label_th' => 'ตั้งค่าคลังวัสดุ',    'icon' => 'fa-solid fa-warehouse',      'url' => 'pm/inventory/warehouses.php',          'permission_code' => 'inventory.material.manage',     'sort_order' => 45, 'is_active' => 1],
+        ['id' => 74, 'parent_id' => 10, 'module' => 'inventory',   'label_th' => 'ตัดจำหน่ายวัสดุเสื่อมสภาพ', 'icon' => 'fa-solid fa-trash-can-arrow-up', 'url' => 'pm/inventory/disposal.php', 'permission_code' => 'inventory.material.view|inventory.material.manage', 'sort_order' => 42, 'is_active' => 1],
         ['id' => 21, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'ค่าเสื่อมราคา',      'icon' => 'fa-solid fa-chart-line',     'url' => 'pm/asset/depreciation.php',            'permission_code' => 'asset.asset.view|asset.depreciation.run', 'sort_order' => 10, 'is_active' => 1],
         ['id' => 23, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'จำหน่ายพัสดุ',      'icon' => 'fa-solid fa-box-archive',    'url' => 'pm/asset/disposal.php',                'permission_code' => 'asset.asset.manage|asset.disposal.approve', 'sort_order' => 30, 'is_active' => 1],
+        ['id' => 70, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'โอนย้ายครุภัณฑ์',     'icon' => 'fa-solid fa-people-carry-box', 'url' => 'pm/asset/transfer.php',              'permission_code' => 'asset.asset.view|asset.asset.manage', 'sort_order' => 25, 'is_active' => 1],
+        ['id' => 71, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'ยืม-คืนครุภัณฑ์และ Home-Ward', 'icon' => 'fa-solid fa-hand-holding-medical', 'url' => 'pm/asset/loan.php',   'permission_code' => 'asset.asset.view|asset.asset.manage', 'sort_order' => 28, 'is_active' => 1],
+        ['id' => 72, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'ประกันและสัญญา MA',   'icon' => 'fa-solid fa-shield-halved',  'url' => 'pm/asset/service_contract.php',        'permission_code' => 'asset.asset.view|asset.asset.manage', 'sort_order' => 35, 'is_active' => 1],
+        ['id' => 73, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'รถพยาบาล EMS และเชื้อเพลิง', 'icon' => 'fa-solid fa-truck-medical', 'url' => 'pm/asset/vehicle_ems.php',    'permission_code' => 'asset.asset.view|asset.asset.manage|repair.repair.create', 'sort_order' => 40, 'is_active' => 1],
         ['id' => 31, 'parent_id' => 30, 'module' => 'procurement', 'label_th' => 'แผนจัดซื้อ',        'icon' => 'fa-solid fa-list-check',     'url' => 'pm/procurement/plan.php',              'permission_code' => 'procurement.plan.view|procurement.plan.approve', 'sort_order' => 10, 'is_active' => 1],
         ['id' => 32, 'parent_id' => 30, 'module' => 'procurement', 'label_th' => 'ขอซื้อขอจ้าง',      'icon' => 'fa-solid fa-file-circle-plus','url' => 'pm/procurement/request.php',          'permission_code' => 'procurement.request.create|procurement.request.approve', 'sort_order' => 20, 'is_active' => 1],
         ['id' => 41, 'parent_id' => 40, 'module' => 'contract',    'label_th' => 'สัญญา',            'icon' => 'fa-solid fa-file-signature', 'url' => 'pm/contract/contract.php',             'permission_code' => 'contract.contract.manage',     'sort_order' => 10, 'is_active' => 1],

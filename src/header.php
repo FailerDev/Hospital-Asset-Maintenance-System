@@ -509,24 +509,26 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
                 ?>
 
                 <?php
+                    $canRepMgr = (function_exists('canManageRepairs') && canManageRepairs()) || (function_exists('can') && can('repair.repair.manage'));
                     $repairItems = [];
                     if (function_exists('can') && can('report.dashboard.view')) {
                         $repairItems[] = ['dashboard.php', 'dashboard', 'fa-solid fa-chart-pie', 'Dashboard แจ้งซ่อม'];
                     }
-                    if (function_exists('can') && can('repair.repair.manage')) {
+                    if ($canRepMgr) {
                         $repairItems[] = ['repair_list.php', 'repair_list', 'fa-solid fa-clipboard-list', 'รายการส่งซ่อม'];
                     }
                     if (function_exists('can') && can('repair.repair.create')) {
                         $repairItems[] = ['repair.php', 'repair', 'fa-solid fa-screwdriver-wrench', 'แจ้งซ่อม'];
                     }
-                    if (function_exists('can') && !can('repair.repair.manage') && can('repair.repair.view_own')) {
-                        $repairItems[] = ['my_repairs.php', 'my_repairs', 'fa-solid fa-list-check', 'รายการของฉัน'];
+                    if (function_exists('can') && (can('repair.repair.view_own') || can('repair.repair.create'))) {
+                        $repairItems[] = ['my_repairs.php', 'my_repairs', 'fa-solid fa-list-check', 'รายการแจ้งซ่อมของฉัน'];
                     }
                     if (function_exists('can') && can('report.cost.view')) {
-                        $repairItems[] = ['repair_cost_report.php', 'repair_cost_report', 'fa-solid fa-coins', 'รายงานค่าใช้จ่าย'];
+                        $repairItems[] = ['repair_cost_report.php', 'repair_cost_report', 'fa-solid fa-coins', 'รายงานค่าใช้จ่าย (TCO)'];
                     }
-                    if (function_exists('can') && can('repair.repair.manage')) {
-                        $repairItems[] = ['pm_schedule.php', 'pm_schedule', 'fa-solid fa-stethoscope', 'PM Schedule'];
+                    if ($canRepMgr) {
+                        $repairItems[] = ['pm_schedule.php', 'pm_schedule', 'fa-solid fa-stethoscope', 'PM และสอบเทียบ HA'];
+                        $repairItems[] = ['repair_locations.php', 'repair_locations', 'fa-solid fa-building-circle-check', 'จุดติดตั้งและอาคาร QR'];
                         $repairItems[] = ['repair_settings.php', 'repair_settings', 'fa-solid fa-gear', 'ตั้งค่าระบบแจ้งซ่อม'];
                     }
                     $repairPages = array_column($repairItems, 1);

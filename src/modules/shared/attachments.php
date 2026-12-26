@@ -621,11 +621,23 @@ function canDownloadAttachment(array $attachment, ?int $userId = null): bool
     $entityType = (string)($attachment['entity_type'] ?? '');
     static $entityPermMap = [
         'stock_receipt'          => 'inventory.material.view',
+        'stock_disposal'         => 'inventory.material.view|inventory.material.manage',
+        'stock_loan'             => 'inventory.material.view|inventory.material.manage',
         'audit_checklist_result' => 'report.audit.view|report.audit.manage',
         'procurement_request'    => 'procurement.request.create|procurement.request.approve|procurement.plan.view',
         'contract'               => 'contract.contract.manage|contract.inspection.perform|contract.guarantee.manage|contract.disbursement.submit',
         'inspection'             => 'contract.inspection.perform|contract.contract.manage',
         'org_signatories'        => 'system.settings.manage|document.generate|document.template.manage',
+        'repair'                 => 'repair.repair.view_own|repair.repair.create|repair.repair.manage',
+        'pm_log'                 => 'repair.repair.manage|asset.asset.view|asset.asset.manage',
+        'asset'                  => 'asset.asset.view|asset.asset.manage|repair.repair.create',
+        'asset_calibration'      => 'asset.asset.view|asset.asset.manage|repair.repair.manage',
+        'asset_disposal'         => 'asset.asset.view|asset.asset.manage|asset.disposal.approve',
+        'asset_count'            => 'asset.asset.view|asset.count.manage',
+        'asset_transfer'         => 'asset.asset.view|asset.asset.manage',
+        'asset_loan'             => 'asset.asset.view|asset.asset.manage|repair.repair.manage',
+        'service_contract'       => 'asset.asset.view|asset.asset.manage|contract.contract.manage|repair.repair.manage',
+        'vehicle_trip'           => 'asset.asset.view|asset.asset.manage|repair.repair.create|repair.repair.manage',
     ];
 
     if (isset($entityPermMap[$entityType])) {

@@ -233,3 +233,225 @@ function calculateAssetDepreciation(int $assetId, int $fiscalYearId, ?int $userI
         'closing_book_value'  => $closingBookValue,
     ];
 }
+
+/**
+ * คำนวณค่าเสื่อมราคาประจำปีงบประมาณแบบกลุ่ม (1-Click Batch) สำหรับครุภัณฑ์ทุกชิ้นที่มีสิทธิ์คิดค่าเสื่อม
+ * - รองรับ auto_catchup_prior_years (ค่าเริ่มต้น true): ถ้าครุภัณฑ์รับเข้าในปีงบก่อนหน้าที่มีอยู่ในตาราง fiscal_years
+ *   และยังไม่ได้คิดค่าเสื่อมปีก่อนหน้า ระบบจะคำนวณไล่เรียงตามปีงบตั้งแต่ปีที่รับเข้าจนถึงปีงบเป้าหมายให้อัตโนมัติ
+ * - ถ้าครุภัณฑ์มี received_date เก่ากว่าปีงบแรกสุดในตาราง fiscal_years สามารถเลือก auto_create_missing_fy = true
+ *   เพื่อสร้างแถวปีงบย้อนหลังอัตโนมัติ หรือข้ามพร้อมรายงานเหตุผลอย่างชัดเจน
+ */
+function calculateFiscalYearDepreciationBatch(int $fiscalYearId, ?int $userId = null, array $options = []): array
+{
+    global $pdo;
+
+    $targetFyStmt = $pdo->prepare("SELECT id, year_be, date_end FROM `fiscal_years` WHERE id = ?");
+    $targetFyStmt->execute([$fiscalYearId]);
+    $targetFy = $targetFyStmt->fetch(PDO::FETCH_ASSOC);
+    if ($targetFy === false) {
+        throw new InvalidArgumentException("ไม่พบปีงบประมาณรหัส {$fiscalYearId}");
+    }
+    $targetYearBe = (int)$targetFy['year_be'];
+    $autoCatchup  = !array_key_exists('auto_catchup_prior_years', $options) || !empty($options['auto_catchup_prior_years']);
+    $autoCreateFy = !array_key_exists('auto_create_missing_fy', $options) || !empty($options['auto_create_missing_fy']);
+
+    $where = [
+        "a.deleted_at IS NULL",
+        "a.status != 'จำหน่าย'",
+        "a.life_years > 0",
+        "a.price IS NOT NULL",
+        "a.price > 0",
+        "a.received_date IS NOT NULL",
+        "a.received_date <= ?",
+    ];
+    $params = [$targetFy['date_end']];
+
+    if (!empty($options['category_id'])) {
+        $where[]  = "a.category_id = ?";
+        $params[] = (int)$options['category_id'];
+    }
+    if (!empty($options['department_id'])) {
+        $where[]  = "a.department_id = ?";
+        $params[] = (int)$options['department_id'];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT a.id, a.asset_code, a.name, a.received_date
+         FROM `assets` a
+         WHERE " . implode(' AND ', $where) . "
+         ORDER BY a.id ASC"
+    );
+    $stmt->execute($params);
+    $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // โหลดแผนที่ปีงบประมาณ year_be => id
+    $fyMap = [];
+    foreach ($pdo->query("SELECT id, year_be FROM `fiscal_years` ORDER BY year_be ASC")->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $fyMap[(int)$r['year_be']] = (int)$r['id'];
+    }
+
+    $calculatedCount   = 0;
+    $alreadyDoneCount  = 0;
+    $catchupRowsPosted = 0;
+    $skipped           = [];
+    $totalDepreciation = '0.00';
+
+    foreach ($candidates as $cand) {
+        $aid = (int)$cand['id'];
+
+        $doneChk = $pdo->prepare("SELECT depreciation_amount FROM `asset_depreciation` WHERE asset_id = ? AND fiscal_year_id = ?");
+        $doneChk->execute([$aid, $fiscalYearId]);
+        $existingAmt = $doneChk->fetchColumn();
+        if ($existingAmt !== false) {
+            $alreadyDoneCount++;
+            continue;
+        }
+
+        try {
+            $recYearBe = fiscalYearFromDate((string)$cand['received_date']);
+            if ($recYearBe > $targetYearBe) {
+                continue;
+            }
+
+            if ($autoCatchup) {
+                for ($y = $recYearBe; $y <= $targetYearBe; $y++) {
+                    if (!isset($fyMap[$y])) {
+                        if ($autoCreateFy && $y >= 2540 && $y <= $targetYearBe) {
+                            $ceEnd   = $y - 543;
+                            $ceStart = $ceEnd - 1;
+                            $insFy = $pdo->prepare(
+                                "INSERT IGNORE INTO `fiscal_years` (year_be, date_start, date_end, status, is_current, note)
+                                 VALUES (?, ?, ?, 'closed', 0, 'สร้างอัตโนมัติสำหรับคำนวณค่าเสื่อมย้อนหลัง')"
+                            );
+                            $insFy->execute([$y, "{$ceStart}-10-01", "{$ceEnd}-09-30"]);
+                            $newFyId = (int)$pdo->query("SELECT id FROM `fiscal_years` WHERE year_be = " . (int)$y)->fetchColumn();
+                            if ($newFyId > 0) {
+                                $fyMap[$y] = $newFyId;
+                            }
+                        }
+                        if (!isset($fyMap[$y])) {
+                            throw new RuntimeException("ไม่มีข้อมูลปีงบประมาณ พ.ศ. {$y} ในระบบ");
+                        }
+                    }
+
+                    $stepFyId = $fyMap[$y];
+                    $stepDone = $pdo->prepare("SELECT COUNT(*) FROM `asset_depreciation` WHERE asset_id = ? AND fiscal_year_id = ?");
+                    $stepDone->execute([$aid, $stepFyId]);
+                    if ((int)$stepDone->fetchColumn() > 0) {
+                        continue;
+                    }
+
+                    $res = calculateAssetDepreciation($aid, $stepFyId, $userId);
+                    if ($stepFyId === $fiscalYearId) {
+                        $calculatedCount++;
+                        $totalDepreciation = bcadd($totalDepreciation, $res['depreciation_amount'], 2);
+                    } else {
+                        $catchupRowsPosted++;
+                    }
+                }
+            } else {
+                $res = calculateAssetDepreciation($aid, $fiscalYearId, $userId);
+                $calculatedCount++;
+                $totalDepreciation = bcadd($totalDepreciation, $res['depreciation_amount'], 2);
+            }
+        } catch (Throwable $e) {
+            $skipped[] = [
+                'asset_id'   => $aid,
+                'asset_code' => $cand['asset_code'],
+                'name'       => $cand['name'],
+                'reason'     => $e->getMessage(),
+            ];
+        }
+    }
+
+    return [
+        'fiscal_year_id'        => $fiscalYearId,
+        'year_be'               => $targetYearBe,
+        'eligible_total'        => count($candidates),
+        'calculated_count'      => $calculatedCount,
+        'already_done_count'    => $alreadyDoneCount,
+        'catchup_prior_posted'  => $catchupRowsPosted,
+        'skipped_count'         => count($skipped),
+        'skipped'               => $skipped,
+        'total_depreciation'    => $totalDepreciation,
+    ];
+}
+
+/**
+ * สรุปภาพรวมค่าเสื่อมราคาครุภัณฑ์ประจำปีงบประมาณ แยกตามหมวดครุภัณฑ์และรายการรายชิ้น
+ */
+function fiscalYearDepreciationSummary(int $fiscalYearId, array $filters = []): array
+{
+    global $pdo;
+
+    $where  = ["ad.fiscal_year_id = ?"];
+    $params = [$fiscalYearId];
+
+    if (!empty($filters['category_id'])) {
+        $where[]  = "a.category_id = ?";
+        $params[] = (int)$filters['category_id'];
+    }
+    if (!empty($filters['department_id'])) {
+        $where[]  = "a.department_id = ?";
+        $params[] = (int)$filters['department_id'];
+    }
+
+    $stmt = $pdo->prepare(
+        "SELECT ad.*,
+                a.asset_code, a.name AS asset_name, a.price, a.salvage_value, a.life_years, a.received_date,
+                ac.name_th AS category_name,
+                d.name AS department_name
+         FROM `asset_depreciation` ad
+         JOIN `assets` a ON a.id = ad.asset_id
+         LEFT JOIN `asset_categories` ac ON ac.id = a.category_id
+         LEFT JOIN `departments` d ON d.id = a.department_id
+         WHERE " . implode(' AND ', $where) . "
+         ORDER BY ac.sort_order ASC, a.asset_code ASC, a.id ASC"
+    );
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $totalCost    = '0.00';
+    $totalOpening = '0.00';
+    $totalDep     = '0.00';
+    $totalClosing = '0.00';
+    $byCategory   = [];
+
+    foreach ($rows as $r) {
+        $cost = bcadd((string)($r['price'] ?? '0'), '0', 2);
+        $open = bcadd((string)$r['opening_book_value'], '0', 2);
+        $dep  = bcadd((string)$r['depreciation_amount'], '0', 2);
+        $clos = bcadd((string)$r['closing_book_value'], '0', 2);
+
+        $totalCost    = bcadd($totalCost, $cost, 2);
+        $totalOpening = bcadd($totalOpening, $open, 2);
+        $totalDep     = bcadd($totalDep, $dep, 2);
+        $totalClosing = bcadd($totalClosing, $clos, 2);
+
+        $catKey = (string)($r['category_name'] ?? 'ไม่ระบุหมวด');
+        if (!isset($byCategory[$catKey])) {
+            $byCategory[$catKey] = [
+                'category_name'       => $catKey,
+                'item_count'          => 0,
+                'cost_total'          => '0.00',
+                'depreciation_amount' => '0.00',
+                'closing_book_value'  => '0.00',
+            ];
+        }
+        $byCategory[$catKey]['item_count']++;
+        $byCategory[$catKey]['cost_total']          = bcadd($byCategory[$catKey]['cost_total'], $cost, 2);
+        $byCategory[$catKey]['depreciation_amount'] = bcadd($byCategory[$catKey]['depreciation_amount'], $dep, 2);
+        $byCategory[$catKey]['closing_book_value']  = bcadd($byCategory[$catKey]['closing_book_value'], $clos, 2);
+    }
+
+    return [
+        'fiscal_year_id'      => $fiscalYearId,
+        'item_count'          => count($rows),
+        'total_cost'          => $totalCost,
+        'total_opening'       => $totalOpening,
+        'total_depreciation'  => $totalDep,
+        'total_closing'       => $totalClosing,
+        'by_category'         => array_values($byCategory),
+        'items'               => $rows,
+    ];
+}

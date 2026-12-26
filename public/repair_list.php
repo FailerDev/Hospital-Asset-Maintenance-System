@@ -1,18 +1,40 @@
 <?php
-$pageTitle = "รายการส่งซ่อม";
+// =============================================================================
+// public/repair_list.php — โต๊ะปฏิบัติการงานช่างแบบครบวงจร (Technician Closed-Loop Workbench)
+// รองรับ: งานค้างไม่หล่นข้ามเดือน | สลับโหมด ตาราง / Kanban | ไทม์ไลน์ + รูปแนบ | 3 ถังต้นทุน + Cost Guard ประกัน/MA
+// กฎเหล็ก: 0 Unicode Emojis — ใช้เฉพาะ Font Awesome Icons และ FL-CLAIM Semantic Tokens
+// =============================================================================
+$pageTitle = 'โต๊ะปฏิบัติการงานซ่อม (Technician Workbench)';
 require_once __DIR__ . '/../src/init.php';
 
 requirePermission('repair.repair.manage');
-require_once __DIR__ . '/../src/modules/inventory/requisitions.php';
 
-$canReqParts = can('inventory.requisition.create');
+require_once __DIR__ . '/../src/modules/repairs/repairs.php';
+require_once __DIR__ . '/../src/modules/shared/attachments.php';
+
+function rlEsc(?string $s): string
+{
+    return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+}
+
+$currentUserId = (int)$_SESSION['user_id'];
+$canReqParts   = can('inventory.requisition.create');
 
 // =============================================================================
-// Validate & normalize filters (กันค่าผิด format จาก URL)
+// AJAX: ดึงข้อมูลใบงานซ่อมครบชุดสำหรับเปิดใน Drawer (<dialog>)
 // =============================================================================
-$validStatuses   = repairStatuses();
-$validUrgencies  = ['ปกติ', 'ด่วน', 'ด่วนมาก'];
-$validCategories = array_keys(assetCategories());
+if (isset($_GET['ajax']) && $_GET['ajax'] === 'detail') {
+    header('Content-Type: application/json; charset=UTF-8');
+    $rid = (int)($_GET['id'] ?? 0);
+    $row = $rid > 0 ? repairGet($rid) : null;
+    if ($row === null) {
+        http_response_code(404);
+        echo json_encode(['ok' => false, 'message' => 'ไม่พบใบแจ้งซ่อม'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'repair' => $row], JSON_UNESCAPED_UNICODE);
+    exit;
+}
 
 $_validDate = function (?string $d): ?string {
     if (!$d) return null;
@@ -20,234 +42,188 @@ $_validDate = function (?string $d): ?string {
     return ($dt && $dt->format('Y-m-d') === $d) ? $d : null;
 };
 
-$start_date = $_validDate($_GET['start_date'] ?? null) ?: date('Y-m-01');
-$end_date   = $_validDate($_GET['end_date']   ?? null) ?: date('Y-m-t');
-if ($start_date > $end_date) { [$start_date, $end_date] = [$end_date, $start_date]; }
+$validStatuses  = repairStatuses(true);
+$validUrgencies = ['ปกติ', 'ด่วน', 'ด่วนมาก'];
+$validTypes     = ['asset', 'facility', 'it_service', 'pm_followup'];
 
-$status_filter   = in_array($_GET['status']   ?? '', $validStatuses,   true) ? $_GET['status']   : 'all';
-$urgency_filter  = in_array($_GET['urgency']  ?? '', $validUrgencies,  true) ? $_GET['urgency']  : 'all';
-$category_filter = in_array($_GET['category'] ?? '', $validCategories, true) ? $_GET['category'] : 'all';
+// โหมดขอบเขตเริ่มต้น: 'backlog' (งานค้างทั้งหมดไม่จำกัดเดือน + งานที่แจ้งในเดือนนี้) เพื่อไม่ให้งานค้างข้ามเดือนหาย
+$scope       = in_array($_GET['scope'] ?? '', ['backlog', 'mine', 'sla', 'daterange'], true) ? $_GET['scope'] : 'backlog';
+$viewMode    = ($_GET['view'] ?? 'table') === 'kanban' ? 'kanban' : 'table';
+$dateFromGet = $_validDate($_GET['date_from'] ?? ($_GET['start_date'] ?? null));
+$dateToGet   = $_validDate($_GET['date_to']   ?? ($_GET['end_date'] ?? null));
+if ($dateFromGet !== null || $dateToGet !== null) {
+    if (($_GET['scope'] ?? '') === '') {
+        $scope = 'daterange';
+    }
+}
+$dateFrom = $dateFromGet ?: date('Y-m-01');
+$dateTo   = $dateToGet   ?: date('Y-m-t');
+if ($dateFrom > $dateTo) {
+    [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+}
 
-$search = trim((string)($_GET['q'] ?? ''));
-if (mb_strlen($search) > 100) { $search = mb_substr($search, 0, 100); }
+$statusFilter = (($_GET['status'] ?? '') === 'open' || in_array($_GET['status'] ?? '', $validStatuses, true))
+    ? $_GET['status'] : 'all';
+$urgencyFilter = in_array($_GET['urgency'] ?? '', $validUrgencies, true) ? $_GET['urgency'] : 'all';
+$typeFilter    = in_array($_GET['type'] ?? '', $validTypes, true) ? $_GET['type'] : 'all';
+$deptFilter    = isset($_GET['dept']) && ctype_digit((string)$_GET['dept']) ? (int)$_GET['dept'] : 0;
+$search        = trim((string)($_GET['q'] ?? ''));
 
-$page = max(1, (int)($_GET['page'] ?? 1));
-$per_page = 20;
-
-// Helper: redirect กลับหน้านี้พร้อม filter เดิม
-$redirectBack = function () use ($start_date, $end_date, $status_filter, $urgency_filter, $category_filter, $search, $page) {
-    $qs = http_build_query(array_filter([
-        'start_date' => $start_date,
-        'end_date'   => $end_date,
-        'status'     => $status_filter   !== 'all' ? $status_filter   : '',
-        'urgency'    => $urgency_filter  !== 'all' ? $urgency_filter  : '',
-        'category'   => $category_filter !== 'all' ? $category_filter : '',
-        'q'          => $search,
-        'page'       => $page > 1 ? $page : '',
-    ], fn($v) => $v !== '' && $v !== null));
-    header("Location: repair_list" . ($qs ? "?$qs" : ""));
-    exit;
+$buildSelfUrl = function (array $overrides = []) use ($scope, $viewMode, $dateFrom, $dateTo, $statusFilter, $urgencyFilter, $typeFilter, $deptFilter, $search): string {
+    $base = [
+        'scope'     => $scope !== 'backlog' ? $scope : '',
+        'view'      => $viewMode !== 'table' ? $viewMode : '',
+        'date_from' => $scope === 'daterange' ? $dateFrom : '',
+        'date_to'   => $scope === 'daterange' ? $dateTo : '',
+        'status'    => $statusFilter !== 'all' ? $statusFilter : '',
+        'urgency'   => $urgencyFilter !== 'all' ? $urgencyFilter : '',
+        'type'      => $typeFilter !== 'all' ? $typeFilter : '',
+        'dept'      => $deptFilter > 0 ? $deptFilter : '',
+        'q'         => $search,
+    ];
+    $merged = array_merge($base, $overrides);
+    $clean  = array_filter($merged, fn($v) => $v !== '' && $v !== null && $v !== 0);
+    return 'repair_list' . ($clean ? ('?' . http_build_query($clean)) : '');
 };
 
 // =============================================================================
-// POST: update status (atomic transaction + ตรวจสถานะ asset ก่อน update)
+// POST: อัปเดตสถานะ มอบหมายช่าง บันทึก 3 ถังต้นทุน + แนบรูป/ใบส่งของหลังซ่อม
 // =============================================================================
-if (isset($_POST['update_status'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_status'])) {
     if (!verifyCsrfToken()) {
-        $_SESSION['error'] = "Token ความปลอดภัยไม่ถูกต้อง กรุณาลองใหม่";
-        $redirectBack();
+        $_SESSION['error'] = 'Token ความปลอดภัยไม่ถูกต้อง กรุณาลองใหม่';
+        header('Location: ' . $buildSelfUrl());
+        exit;
     }
 
-    $repair_id       = (int)($_POST['repair_id'] ?? 0);
-    $new_status      = $_POST['status'] ?? '';
-    $assigned_to     = trim((string)($_POST['assigned_to']     ?? ''));
-    $external_vendor = trim((string)($_POST['external_vendor'] ?? ''));
-    $repair_notes    = trim((string)($_POST['repair_notes']    ?? ''));
-    $costRaw = trim((string)($_POST['estimated_cost'] ?? ''));
-    $estimated_cost = null;
-    if ($costRaw !== '') {
-        if (!is_numeric($costRaw) || (float)$costRaw < 0) {
-            $_SESSION['error'] = "ประมาณการค่าใช้จ่ายต้องเป็นตัวเลขที่ไม่ติดลบ";
-            $redirectBack();
-        }
-        $estimated_cost = round((float)$costRaw, 2);
-    }
-
-    // Length limits ตาม DB schema (varchar(255), text)
-    if (mb_strlen($assigned_to)     > 255)  { $assigned_to     = mb_substr($assigned_to,     0, 255); }
-    if (mb_strlen($external_vendor) > 255)  { $external_vendor = mb_substr($external_vendor, 0, 255); }
-    if (mb_strlen($repair_notes)    > 5000) { $repair_notes    = mb_substr($repair_notes,    0, 5000); }
-
-    // Empty string → NULL
-    $assigned_to     = $assigned_to     !== '' ? $assigned_to     : null;
-    $external_vendor = $external_vendor !== '' ? $external_vendor : null;
-    $repair_notes    = $repair_notes    !== '' ? $repair_notes    : null;
-
-    if ($repair_id <= 0) {
-        $_SESSION['error'] = "ไม่พบเลขที่รายการซ่อม";
-        $redirectBack();
-    }
-    if (!in_array($new_status, $validStatuses, true)) {
-        $_SESSION['error'] = "สถานะที่เลือกไม่ถูกต้อง";
-        $redirectBack();
-    }
+    $repairId = (int)($_POST['repair_id'] ?? 0);
+    $oldRow   = $repairId > 0 ? repairGet($repairId) : null;
 
     try {
-        $pdo->beginTransaction();
-
-        $cur = $pdo->prepare("SELECT * FROM repairs WHERE id = ? FOR UPDATE");
-        $cur->execute([$repair_id]);
-        $oldRepair = $cur->fetch(PDO::FETCH_ASSOC);
-        if (!$oldRepair) {
-            $pdo->rollBack();
-            $_SESSION['error'] = "ไม่พบเลขที่รายการซ่อม";
-            $redirectBack();
-        }
-        $oldStatus = $oldRepair['status'];
-
-        // completed_at logic:
-        //   - ครั้งแรกที่เปลี่ยนเป็น "ซ่อมเสร็จ"  → ตั้ง NOW()
-        //   - เปลี่ยน status อื่นที่ไม่ใช่ "ซ่อมเสร็จ" → reset เป็น NULL (เผื่อตั้งใหม่ครั้งหน้า)
-        //   - คงสถานะ "ซ่อมเสร็จ" เดิม                → preserve
-        $stmt = $pdo->prepare("UPDATE repairs SET
-            status = ?, assigned_to = ?, repair_notes = ?,
-            estimated_cost = ?, external_vendor = ?,
-            completed_at = CASE
-                WHEN ? = 'ซ่อมเสร็จ' AND completed_at IS NULL THEN NOW()
-                WHEN ? <> 'ซ่อมเสร็จ' THEN NULL
-                ELSE completed_at
-            END
-            WHERE id = ?");
-        $stmt->execute([$new_status, $assigned_to, $repair_notes, $estimated_cost, $external_vendor, $new_status, $new_status, $repair_id]);
-
-        // Asset status sync:
-        //   - เมื่อเปลี่ยนเป็น "ซ่อมเสร็จ": คืนเป็น "ใช้งานได้" เฉพาะเมื่อไม่มีงานซ่อมค้างอื่นของครุภัณฑ์เดียวกัน
-        //   - เมื่อเปิดงานซ่อมกลับจาก "ซ่อมเสร็จ" เป็นสถานะอื่น: ตั้งเป็น "ส่งซ่อม" (ไม่ทับ "จำหน่าย")
-        if (!empty($oldRepair['asset_id'])) {
-            if ($new_status === 'ซ่อมเสร็จ') {
-                $otherAct = $pdo->prepare("SELECT COUNT(*) FROM repairs WHERE asset_id = ? AND id != ? AND status != 'ซ่อมเสร็จ'");
-                $otherAct->execute([$oldRepair['asset_id'], $repair_id]);
-                if ((int)$otherAct->fetchColumn() === 0) {
-                    $cs = $pdo->prepare("UPDATE assets SET status = 'ใช้งานได้' WHERE id = ? AND status = 'ส่งซ่อม'");
-                    $cs->execute([$oldRepair['asset_id']]);
-                }
-            } elseif ($oldStatus === 'ซ่อมเสร็จ') {
-                $cs = $pdo->prepare("UPDATE assets SET status = 'ส่งซ่อม' WHERE id = ? AND status IN ('ใช้งานได้', 'ชำรุด')");
-                $cs->execute([$oldRepair['asset_id']]);
-            }
+        if ($oldRow === null) {
+            throw new InvalidArgumentException('ไม่พบใบแจ้งซ่อมที่ต้องการอัปเดต');
         }
 
-        $pdo->commit();
+        updateRepairStatus($repairId, [
+            'status'                         => $_POST['status'] ?? '',
+            'assigned_user_id'               => !empty($_POST['assigned_user_id']) ? (int)$_POST['assigned_user_id'] : null,
+            'assigned_to'                    => trim((string)($_POST['assigned_to'] ?? '')),
+            'vendor_id'                      => !empty($_POST['vendor_id']) ? (int)$_POST['vendor_id'] : null,
+            'external_vendor'                => trim((string)($_POST['external_vendor'] ?? '')),
+            'is_warranty_claim'              => !empty($_POST['is_warranty_claim']) ? 1 : 0,
+            'confirm_override_warranty_cost' => !empty($_POST['confirm_override_warranty_cost']) ? 1 : 0,
+            'estimated_cost'                 => $_POST['estimated_cost'] ?? '',
+            'external_labor_cost'            => $_POST['external_labor_cost'] ?? '',
+            'external_parts_cost'            => $_POST['external_parts_cost'] ?? '',
+            'root_cause'                     => trim((string)($_POST['root_cause'] ?? '')),
+            'repair_notes'                   => trim((string)($_POST['repair_notes'] ?? '')),
+            'timeline_note'                  => trim((string)($_POST['timeline_note'] ?? '')),
+        ], $currentUserId);
 
-        // ส่งแจ้งเตือนเมื่อ status เปลี่ยนเท่านั้น (กันสแปม)
-        if ($oldStatus !== $new_status) {
-            $updated = array_merge($oldRepair, [
-                'status'          => $new_status,
-                'assigned_to'     => $assigned_to,
-                'repair_notes'    => $repair_notes,
-                'external_vendor' => $external_vendor,
-            ]);
+        if (!empty($_FILES['tech_attachment']) && (int)($_FILES['tech_attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            attachFile('repair', $repairId, $_FILES['tech_attachment'], $currentUserId);
+        }
+
+        $newRow = repairGet($repairId);
+        if ($newRow !== null && $oldRow['status'] !== $newRow['status'] && function_exists('sendRepairStatusUpdate')) {
             try {
-                sendRepairStatusUpdate($updated, $oldStatus);
-            } catch (Throwable $e) {
-                error_log("Status update notification error: " . $e->getMessage());
+                sendRepairStatusUpdate($newRow, $oldRow['status']);
+            } catch (Throwable $ne) {
+                error_log('Status update notification error: ' . $ne->getMessage());
             }
         }
 
-        if ($oldStatus !== $new_status) {
-            logAudit('update_repair_status', 'repair', (int)$repair_id, "เปลี่ยนสถานะจาก '{$oldStatus}' → '{$new_status}'");
-        }
-
-        $_SESSION['success'] = "อัปเดตสถานะเรียบร้อยแล้ว";
+        $docLabel = $newRow['doc_no'] ?: ('#R' . str_pad((string)$repairId, 4, '0', STR_PAD_LEFT));
+        $_SESSION['success'] = "บันทึกผลการดำเนินงาน {$docLabel} (สถานะ: {$newRow['status']}) เรียบร้อยแล้ว";
     } catch (PDOException $e) {
-        if ($pdo->inTransaction()) { $pdo->rollBack(); }
-        error_log("Update repair status error: " . $e->getMessage());
-        $_SESSION['error'] = "เกิดข้อผิดพลาดในการอัปเดตสถานะ กรุณาลองใหม่อีกครั้ง";
+        error_log('repair_list update error: ' . $e->getMessage());
+        $_SESSION['error'] = 'เกิดข้อผิดพลาดในฐานข้อมูล กรุณาลองใหม่อีกครั้ง';
+    } catch (InvalidArgumentException | RuntimeException $e) {
+        $_SESSION['error'] = $e->getMessage();
     }
 
-    $redirectBack();
+    header('Location: ' . $buildSelfUrl());
+    exit;
 }
 
 // =============================================================================
-// Build WHERE clause (filter + search)
+// ดึงรายการงานซ่อมแบบ Zero N+1 ผ่าน repairList()
 // =============================================================================
-$where  = ["r.created_at BETWEEN ? AND ?"];
-$params = [$start_date . ' 00:00:00', $end_date . ' 23:59:59'];
+$listFilters = [
+    'status'           => $statusFilter !== 'all' ? $statusFilter : null,
+    'repair_type'      => $typeFilter !== 'all' ? $typeFilter : null,
+    'urgency'          => $urgencyFilter !== 'all' ? $urgencyFilter : null,
+    'department_id'    => $deptFilter > 0 ? $deptFilter : null,
+    'assigned_user_id' => $scope === 'mine' ? $currentUserId : null,
+    'date_from'        => $scope === 'daterange' ? $dateFrom : null,
+    'date_to'          => $scope === 'daterange' ? $dateTo : null,
+    'search'           => $search !== '' ? $search : null,
+];
 
-if ($status_filter !== 'all')  { $where[] = "r.status = ?";  $params[] = $status_filter; }
-if ($urgency_filter !== 'all') { $where[] = "r.urgency = ?"; $params[] = $urgency_filter; }
-if ($category_filter !== 'all') {
-    // จับคู่ทั้ง 2 ทาง: (1) asset ที่ JOIN ได้ใช้ category slug, (2) repair ที่กรอกเอง (no asset_id) ใช้ snapshot label
-    $where[] = "(a.category = ? OR r.asset_category_label = ?)";
-    $params[] = $category_filter;
-    $params[] = assetCategoryMeta($category_filter)['label'];
+$rawList = repairList($listFilters);
+
+// กรองตาม scope พิเศษ (backlog: งานค้างทุกเดือน + งานที่ปิดในเดือนนี้ / sla: งานค้างเกิน SLA หรือกระทบผู้ป่วยวิกฤต)
+$thisMonthPrefix = date('Y-m');
+$filteredRepairs = array_values(array_filter($rawList, function (array $r) use ($scope, $statusFilter, $thisMonthPrefix): bool {
+    $isClosed = in_array($r['status'], ['ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก'], true);
+    if ($scope === 'backlog' && $statusFilter === 'all') {
+        if (!$isClosed) return true;
+        $refDate = (string)($r['completed_at'] ?: $r['created_at']);
+        return strncmp($refDate, $thisMonthPrefix, 7) === 0;
+    }
+    if ($scope === 'sla') {
+        if ($isClosed) return false;
+        $hrs = (int)($r['age_hours'] ?? 0);
+        $breached = ($r['urgency'] === 'ด่วนมาก' && $hrs > 4)
+            || ($r['urgency'] === 'ด่วน' && $hrs > 24)
+            || ($r['urgency'] === 'ปกติ' && $hrs > 72);
+        return $breached || ($r['clinical_impact'] ?? '') === 'patient_critical';
+    }
+    return true;
+}));
+
+// นับจำนวนต่อสถานะสำหรับแถบแท็บ
+$statusCounts = [];
+foreach ($validStatuses as $st) {
+    $statusCounts[$st] = 0;
 }
-if ($search !== '') {
-    $idSearchStr = preg_replace('/^#?r/i', '', $search);
-    $idSearchVal = (is_string($idSearchStr) && $idSearchStr !== '' && ctype_digit($idSearchStr)) ? (int)$idSearchStr : -1;
-    $where[] = "(r.id = ? OR r.model LIKE ? OR r.staff_name LIKE ? OR r.problem_description LIKE ? OR r.serial_number LIKE ?)";
-    $like = "%{$search}%";
-    array_push($params, $idSearchVal, $like, $like, $like, $like);
+$allForCounts = repairList([
+    'date_from' => $scope === 'daterange' ? $dateFrom : null,
+    'date_to'   => $scope === 'daterange' ? $dateTo : null,
+]);
+foreach ($allForCounts as $cr) {
+    $st = (string)$cr['status'];
+    if ($scope === 'backlog' && in_array($st, ['ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก'], true)) {
+        $refDate = (string)($cr['completed_at'] ?: $cr['created_at']);
+        if (strncmp($refDate, $thisMonthPrefix, 7) !== 0) {
+            continue;
+        }
+    }
+    $statusCounts[$st] = ($statusCounts[$st] ?? 0) + 1;
 }
-$where_sql = implode(" AND ", $where);
 
-// Count for pagination (LEFT JOIN เพื่อรองรับ category filter ผ่าน a.category)
-$cstmt = $pdo->prepare("SELECT COUNT(*) FROM repairs r LEFT JOIN assets a ON r.asset_id = a.id WHERE $where_sql");
-$cstmt->execute($params);
-$total_filtered = (int)$cstmt->fetchColumn();
-$total_pages = max(1, (int)ceil($total_filtered / $per_page));
-if ($page > $total_pages) { $page = $total_pages; }
-$offset = ($page - 1) * $per_page;
+$slaMetrics = repairSlaAndMttrMetrics($scope === 'daterange' ? ['date_from' => $dateFrom, 'date_to' => $dateTo] : []);
 
-// List query (with LIMIT/OFFSET)
-$sql = "SELECT r.*, a.name AS computer_model, a.location AS computer_location
-        FROM repairs r LEFT JOIN assets a ON r.asset_id = a.id
-        WHERE $where_sql
-        ORDER BY CASE r.urgency WHEN 'ด่วนมาก' THEN 1 WHEN 'ด่วน' THEN 2 ELSE 3 END, r.created_at DESC
-        LIMIT ? OFFSET ?";
-$stmt = $pdo->prepare($sql);
-$bindI = 1;
-foreach ($params as $p) {
-    $stmt->bindValue($bindI++, $p, is_int($p) ? PDO::PARAM_INT : PDO::PARAM_STR);
-}
-$stmt->bindValue($bindI++, $per_page, PDO::PARAM_INT);
-$stmt->bindValue($bindI++, $offset,   PDO::PARAM_INT);
-$stmt->execute();
-$repairs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+// ข้อมูลช่าง/ผู้รับผิดชอบ และทะเบียนผู้ขายสำหรับ Drawer
+$techUsers = $pdo->query("
+    SELECT id, fullname, position FROM users
+    WHERE status = 'active' ORDER BY fullname ASC
+")->fetchAll(PDO::FETCH_ASSOC);
 
-// โหลดข้อมูลใบเบิกอะไหล่และต้นทุนอะไหล่ที่ตัดจ่ายจริงจากคลังช่างต่อรายการซ่อม
-foreach ($repairs as &$rpRow) {
-    $rpId = (int)$rpRow['id'];
-    $rpReqs = repairRequisitionsList($rpId);
-    $rpPartsCost = repairActualPartsCost($rpId);
-    $rpRow['actual_parts_cost'] = $rpPartsCost;
-    $rpRow['parts_req_summary'] = array_map(function (array $rq): array {
-        return [
-            'id'     => (int)$rq['id'],
-            'doc_no' => (string)$rq['doc_no'],
-            'status' => (string)$rq['status'],
-            'wh'     => (string)($rq['warehouse_name'] ?? 'คลังช่าง'),
-        ];
-    }, $rpReqs);
-}
-unset($rpRow);
+$vendors = $pdo->query("
+    SELECT id, vendor_code, name, phone FROM vendors
+    WHERE is_active = 1 ORDER BY name ASC
+")->fetchAll(PDO::FETCH_ASSOC);
 
-// Status counts (ตาม date range เท่านั้น — ไม่ผูกกับ status/urgency/search เพื่อให้ tab counts สม่ำเสมอ)
-$sc_stmt = $pdo->prepare("SELECT status, COUNT(*) as count FROM repairs WHERE created_at BETWEEN ? AND ? GROUP BY status");
-$sc_stmt->execute([$start_date . ' 00:00:00', $end_date . ' 23:59:59']);
-$status_counts  = $sc_stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-$total_in_range = array_sum($status_counts);
+$departments = getActiveDepartments();
 
-// Active filter count (สำหรับ badge บนปุ่มตัวกรอง)
-$active_filters = (int)($status_filter   !== 'all')
-                + (int)($urgency_filter  !== 'all')
-                + (int)($category_filter !== 'all')
-                + (int)($search !== '')
-                + (int)($start_date !== date('Y-m-01') || $end_date !== date('Y-m-t'));
-
-$flashSuccess = $_SESSION['success'] ?? '';
-$flashError   = $_SESSION['error']   ?? '';
-unset($_SESSION['success'], $_SESSION['error']);
+$perPage     = 25;
+$totalItems  = count($filteredRepairs);
+$totalPages  = max(1, (int)ceil($totalItems / $perPage));
+$currentPage = min($totalPages, max(1, (int)($_GET['page'] ?? 1)));
+$pagedItems  = $viewMode === 'kanban'
+    ? array_slice($filteredRepairs, 0, 120)
+    : array_slice($filteredRepairs, ($currentPage - 1) * $perPage, $perPage);
 
 $repairToneMap = [
     'รอดำเนินการ'  => 'fl-tone-warn',
@@ -255,13 +231,26 @@ $repairToneMap = [
     'กำลังซ่อม'    => 'fl-tone-brand',
     'รออะไหล่'     => 'fl-tone-warn',
     'ส่งต่อภายนอก' => 'fl-tone-info',
+    'รอตรวจรับงาน' => 'fl-tone-info',
     'ซ่อมเสร็จ'    => 'fl-tone-ok',
+    'ซ่อมไม่ได้'   => 'fl-tone-bad',
+    'ยกเลิก'       => 'fl-tone-neutral',
 ];
 $urgencyToneMap = [
     'ปกติ'    => 'fl-tone-ok',
     'ด่วน'    => 'fl-tone-warn',
     'ด่วนมาก' => 'fl-tone-bad',
 ];
+$typeLabelMap = [
+    'asset'       => 'ครุภัณฑ์',
+    'facility'    => 'อาคาร/สาธารณูปโภค',
+    'it_service'  => 'บริการ IT',
+    'pm_followup' => 'ต่อเนื่องจาก PM/สอบเทียบ',
+];
+
+$flashSuccess = $_SESSION['success'] ?? '';
+$flashError   = $_SESSION['error'] ?? '';
+unset($_SESSION['success'], $_SESSION['error']);
 
 include __DIR__ . '/../src/header.php';
 ?>
@@ -269,222 +258,359 @@ include __DIR__ . '/../src/header.php';
 <style>
 .fl-tabs.fl-tabs-scroll { flex-wrap: nowrap; }
 @media (min-width: 640px) { .fl-tabs.fl-tabs-scroll { flex-wrap: wrap; } }
-.fl-tab-count { opacity: 0.8; }
-.cc-input.rl-search-input { width: 12rem; }
-@media (min-width: 640px) { .cc-input.rl-search-input { width: 16rem; } }
-.rl-mob-btn { min-width: 100px; }
-.rl-modal-form { min-height: 0; }
+.rl-kanban { display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (min-width: 768px) { .rl-kanban { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .rl-kanban { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.rl-kcol { background: var(--sunken); border: 1px solid var(--border); border-radius: 14px; padding: 10px; min-height: 220px; }
+.rl-kcard {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 11px;
+    padding: 10px; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+.rl-kcard:hover { transform: translateY(-1px); border-color: var(--from); box-shadow: var(--shadow-hover); }
+.rl-tl-item { position: relative; padding-left: 1.35rem; padding-bottom: 0.85rem; border-left: 2px solid var(--border); }
+.rl-tl-item:last-child { border-left-color: transparent; padding-bottom: 0; }
+.rl-tl-dot { position: absolute; left: -6px; top: 3px; width: 10px; height: 10px; border-radius: 999px; background: var(--from); }
+.rl-portal-pop {
+    position: fixed; z-index: 99999; background: var(--surface);
+    border: 1px solid var(--border-strong, var(--border)); border-radius: 12px;
+    box-shadow: var(--shadow-hover, 0 16px 36px rgba(15,23,42,.2));
+    overflow-y: auto; max-height: 240px;
+}
+.rl-portal-pop[hidden] { display: none !important; }
+.rl-combo-opt { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.rl-combo-opt:last-child { border-bottom: 0; }
+.rl-combo-opt:hover, .rl-combo-opt.is-active { background: var(--t-brand); }
 </style>
 
-<div class="max-w-7xl mx-auto space-y-5">
+<div class="pm-th max-w-7xl mx-auto space-y-5">
     <?php echo renderBreadcrumb([
         ['label' => 'หน้าแรก', 'href' => 'index'],
         ['label' => 'ระบบแจ้งซ่อม'],
-        ['label' => 'รายการส่งซ่อม'],
+        ['label' => 'โต๊ะปฏิบัติการงานซ่อม'],
     ]); ?>
 
-    <!-- Header -->
+    <!-- Header & View Switcher -->
     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
-            <h2 class="text-xl font-bold fl-t-strong tracking-tight">รายการส่งซ่อม</h2>
+            <h2 class="text-xl font-bold fl-t-strong tracking-tight">โต๊ะปฏิบัติการงานซ่อม (Technician Workbench)</h2>
             <p class="text-sm fl-t-sub mt-0.5">
-                จัดการและอัปเดตสถานะรายการซ่อม
-                <span class="mx-1">·</span>
-                <span class="font-semibold fl-t-strong pm-num"><?php echo number_format($total_filtered); ?></span> รายการ
-                <span class="mx-1">·</span>
-                <span>ช่วง <?php echo htmlspecialchars(thaiDate($start_date, false) . ' – ' . thaiDate($end_date, false), ENT_QUOTES, 'UTF-8'); ?></span>
-                <?php if ($active_filters > 0): ?>
-                    <span class="mx-1">·</span>
-                    <a href="repair_list" class="fl-t-brand hover:underline">ล้างตัวกรอง</a>
-                <?php endif; ?>
+                แสดง <strong class="fl-t-strong pm-num"><?php echo number_format($totalItems); ?></strong> รายการ
+                · โหมดเริ่มต้นรวมงานค้างทุกเดือนไม่ให้ตกหล่น
             </p>
         </div>
-
-        <div class="flex flex-wrap gap-2">
-            <!-- Search -->
-            <form method="GET" class="flex items-center gap-1.5">
-                <input type="hidden" name="start_date" value="<?php echo htmlspecialchars($start_date, ENT_QUOTES, 'UTF-8'); ?>">
-                <input type="hidden" name="end_date"   value="<?php echo htmlspecialchars($end_date, ENT_QUOTES, 'UTF-8'); ?>">
-                <?php if ($status_filter   !== 'all'): ?><input type="hidden" name="status"   value="<?php echo htmlspecialchars($status_filter, ENT_QUOTES, 'UTF-8'); ?>"><?php endif; ?>
-                <?php if ($urgency_filter  !== 'all'): ?><input type="hidden" name="urgency"  value="<?php echo htmlspecialchars($urgency_filter, ENT_QUOTES, 'UTF-8'); ?>"><?php endif; ?>
-                <?php if ($category_filter !== 'all'): ?><input type="hidden" name="category" value="<?php echo htmlspecialchars($category_filter, ENT_QUOTES, 'UTF-8'); ?>"><?php endif; ?>
-                <input type="search" name="q" value="<?php echo htmlspecialchars($search, ENT_QUOTES, 'UTF-8'); ?>" placeholder="ค้นหา ID / ครุภัณฑ์ / ผู้แจ้ง..." maxlength="100"
-                       aria-label="ค้นหารายการส่งซ่อม"
-                       class="cc-input rl-search-input">
-                <button type="submit" class="cc-btn cc-btn-primary" aria-label="ค้นหา">
-                    <i class="fa-solid fa-magnifying-glass text-xs" aria-hidden="true"></i>
-                </button>
-            </form>
-
-            <a href="?<?php echo http_build_query(['start_date' => date('Y-01-01', strtotime('-5 years')), 'end_date' => date('Y-m-t'), 'status' => 'รอดำเนินการ']); ?>"
-               class="cc-btn cc-btn-ghost" title="แสดงงานรอดำเนินการทั้งหมดทุกช่วงเวลา (รวมงานค้างข้ามเดือน)">
-                <i class="fa-solid fa-clock text-xs" aria-hidden="true"></i>งานค้างทั้งหมด
+        <div class="flex flex-wrap items-center gap-2">
+            <div class="fl-segmented" role="tablist" aria-label="รูปแบบมุมมอง">
+                <a href="<?php echo rlEsc($buildSelfUrl(['view' => 'table'])); ?>" class="<?php echo $viewMode === 'table' ? 'fl-on' : ''; ?>">
+                    <i class="fa-solid fa-table-list text-xs"></i> ตาราง
+                </a>
+                <a href="<?php echo rlEsc($buildSelfUrl(['view' => 'kanban'])); ?>" class="<?php echo $viewMode === 'kanban' ? 'fl-on' : ''; ?>">
+                    <i class="fa-solid fa-table-columns text-xs"></i> Kanban บอร์ดช่าง
+                </a>
+            </div>
+            <a href="repair" class="cc-btn cc-btn-primary">
+                <i class="fa-solid fa-plus text-xs"></i> เปิดใบแจ้งซ่อม
             </a>
-
-            <button type="button" onclick="openFilterModal()" class="cc-btn cc-btn-ghost">
-                <i class="fa-solid fa-filter text-xs" aria-hidden="true"></i>ตัวกรอง
-                <?php if ($active_filters > 0): ?>
-                <span class="fl-status fl-tone-brand pm-num"><?php echo $active_filters; ?></span>
-                <?php endif; ?>
-            </button>
-
-            <a href="repair_export?<?php echo http_build_query(['start_date'=>$start_date,'end_date'=>$end_date,'status'=>$status_filter,'urgency'=>$urgency_filter,'category'=>$category_filter,'q'=>$search]); ?>"
-               class="cc-btn cc-btn-ghost">
-                <i class="fa-solid fa-file-arrow-down text-xs" aria-hidden="true"></i>ส่งออก Excel
+            <a href="repair_cost_report?export=csv" class="cc-btn cc-btn-ghost">
+                <i class="fa-solid fa-file-csv text-xs"></i> ส่งออก TCO CSV
             </a>
         </div>
     </div>
 
-    <!-- Alerts -->
     <?php if ($flashSuccess !== '') echo renderFlash('ok', $flashSuccess); ?>
     <?php if ($flashError !== '') echo renderFlash('bad', $flashError); ?>
 
-    <!-- Status tabs -->
-    <div class="fl-tabs fl-tabs-scroll overflow-x-auto pb-1" role="tablist" aria-label="กรองตามสถานะซ่อม">
-        <?php
-        $allTabQs = http_build_query(array_filter([
-            'start_date' => $start_date,
-            'end_date'   => $end_date,
-            'urgency'    => $urgency_filter  !== 'all' ? $urgency_filter  : '',
-            'category'   => $category_filter !== 'all' ? $category_filter : '',
-            'q'          => $search,
-        ], fn($v) => $v !== '' && $v !== null));
-        ?>
-        <a href="?<?php echo $allTabQs; ?>" class="shrink-0 <?php echo $status_filter === 'all' ? 'fl-on' : ''; ?>">
-            <i class="fa-solid fa-layer-group text-xs" aria-hidden="true"></i>
+    <!-- Live SLA & Queue KPIs -->
+    <div class="fl-kpis">
+        <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'backlog', 'status' => 'รอดำเนินการ'])); ?>" class="fl-kpi fl-tone-warn">
+            <div class="fl-tile"><i class="fa-solid fa-bell"></i></div>
+            <div class="fl-kpi-body">
+                <small>รอรับงานใหม่</small>
+                <b class="pm-num"><?php echo number_format((int)$slaMetrics['pending_new_count']); ?></b>
+                <em>กำลังดำเนินการ <?php echo number_format((int)$slaMetrics['in_progress_count']); ?> งาน</em>
+            </div>
+        </a>
+        <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'sla', 'status' => 'all'])); ?>" class="fl-kpi <?php echo $slaMetrics['open_sla_breached_count'] > 0 ? 'fl-tone-bad' : 'fl-tone-ok'; ?>">
+            <div class="fl-tile"><i class="fa-solid fa-stopwatch"></i></div>
+            <div class="fl-kpi-body">
+                <small>เกิน SLA / วิกฤตผู้ป่วย</small>
+                <b class="pm-num"><?php echo number_format((int)$slaMetrics['open_sla_breached_count']); ?> / <?php echo number_format((int)$slaMetrics['open_critical_count']); ?></b>
+                <em>SLA ผ่านเกณฑ์ <?php echo number_format((float)$slaMetrics['sla_pass_percent'], 1); ?>%</em>
+            </div>
+        </a>
+        <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'backlog', 'status' => 'รอตรวจรับงาน'])); ?>" class="fl-kpi fl-tone-info">
+            <div class="fl-tile"><i class="fa-solid fa-clipboard-check"></i></div>
+            <div class="fl-kpi-body">
+                <small>รอผู้แจ้งตรวจรับคืน</small>
+                <b class="pm-num"><?php echo number_format((int)$slaMetrics['waiting_handover_count']); ?></b>
+                <em>ซ่อมเสร็จสะสม <?php echo number_format((int)$slaMetrics['completed_count']); ?> งาน</em>
+            </div>
+        </a>
+        <div class="fl-kpi fl-tone-brand">
+            <div class="fl-tile"><i class="fa-solid fa-gauge-high"></i></div>
+            <div class="fl-kpi-body">
+                <small>MTTA รับงาน / MTTR ซ่อมเสร็จ</small>
+                <b class="pm-num"><?php echo number_format((float)$slaMetrics['avg_mtta_hours'], 1); ?> / <?php echo number_format((float)$slaMetrics['avg_mttr_hours'], 1); ?> ชม.</b>
+                <em>คะแนนพึงพอใจ <?php echo $slaMetrics['avg_satisfaction_score'] > 0 ? (number_format((float)$slaMetrics['avg_satisfaction_score'], 2) . '/5') : '-'; ?></em>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Scope Pills + Search & Filter Bar -->
+    <div class="fl-box">
+        <div class="fl-box-body space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="fl-segmented flex-wrap">
+                    <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'backlog'])); ?>" class="<?php echo $scope === 'backlog' ? 'fl-on' : ''; ?>">
+                        <i class="fa-solid fa-inbox text-xs"></i> งานค้างทุกเดือน + เดือนนี้
+                    </a>
+                    <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'mine'])); ?>" class="<?php echo $scope === 'mine' ? 'fl-on' : ''; ?>">
+                        <i class="fa-solid fa-user-gear text-xs"></i> งานที่มอบหมายฉัน
+                    </a>
+                    <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'sla'])); ?>" class="<?php echo $scope === 'sla' ? 'fl-on' : ''; ?>">
+                        <i class="fa-solid fa-triangle-exclamation text-xs"></i> เกิน SLA / กระทบผู้ป่วย
+                    </a>
+                    <a href="<?php echo rlEsc($buildSelfUrl(['scope' => 'daterange'])); ?>" class="<?php echo $scope === 'daterange' ? 'fl-on' : ''; ?>">
+                        <i class="fa-solid fa-calendar-days text-xs"></i> กรองตามช่วงวันที่
+                    </a>
+                </div>
+                <?php if ($scope !== 'backlog' || $statusFilter !== 'all' || $urgencyFilter !== 'all' || $typeFilter !== 'all' || $deptFilter > 0 || $search !== ''): ?>
+                <a href="repair_list?view=<?php echo rlEsc($viewMode); ?>" class="text-xs font-semibold fl-t-brand hover:underline">
+                    <i class="fa-solid fa-rotate-left"></i> ล้างตัวกรองทั้งหมด
+                </a>
+                <?php endif; ?>
+            </div>
+
+            <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+                <input type="hidden" name="view" value="<?php echo rlEsc($viewMode); ?>">
+                <input type="hidden" name="scope" value="<?php echo rlEsc($scope); ?>">
+                <?php if ($statusFilter !== 'all'): ?><input type="hidden" name="status" value="<?php echo rlEsc($statusFilter); ?>"><?php endif; ?>
+
+                <div class="lg:col-span-2">
+                    <label for="rl_q" class="cc-label">ค้นหาใบงาน</label>
+                    <input type="search" id="rl_q" name="q" value="<?php echo rlEsc($search); ?>" placeholder="เลขที่ ซบ. / รหัสครุภัณฑ์ / อาการ / ผู้แจ้ง..." class="cc-input">
+                </div>
+                <div>
+                    <label for="rl_type" class="cc-label">ประเภทงาน</label>
+                    <select id="rl_type" name="type" class="cc-select">
+                        <option value="all">ทุกประเภท</option>
+                        <?php foreach ($typeLabelMap as $tk => $tl): ?>
+                        <option value="<?php echo rlEsc($tk); ?>" <?php echo $typeFilter === $tk ? 'selected' : ''; ?>><?php echo rlEsc($tl); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label for="rl_urg" class="cc-label">ความเร่งด่วน</label>
+                    <select id="rl_urg" name="urgency" class="cc-select">
+                        <option value="all">ทุกระดับ</option>
+                        <?php foreach ($validUrgencies as $u): ?>
+                        <option value="<?php echo rlEsc($u); ?>" <?php echo $urgencyFilter === $u ? 'selected' : ''; ?>><?php echo rlEsc($u); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label for="rl_dept" class="cc-label">หน่วยงาน</label>
+                    <select id="rl_dept" name="dept" class="cc-select">
+                        <option value="0">ทุกหน่วยงาน</option>
+                        <?php foreach ($departments as $d): ?>
+                        <option value="<?php echo (int)$d['id']; ?>" <?php echo $deptFilter === (int)$d['id'] ? 'selected' : ''; ?>><?php echo rlEsc($d['name']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <button type="submit" class="cc-btn cc-btn-primary w-full"><i class="fa-solid fa-magnifying-glass text-xs"></i> ค้นหา</button>
+                </div>
+
+                <?php if ($scope === 'daterange'): ?>
+                <div class="sm:col-span-2 lg:col-span-3">
+                    <label for="rl_date_from" class="cc-label">ตั้งแต่วันที่ (พ.ศ.)</label>
+                    <input type="date" id="rl_date_from" name="date_from" value="<?php echo rlEsc($dateFrom); ?>" class="cc-input pm-num">
+                </div>
+                <div class="sm:col-span-2 lg:col-span-3">
+                    <label for="rl_date_to" class="cc-label">ถึงวันที่ (พ.ศ.)</label>
+                    <input type="date" id="rl_date_to" name="date_to" value="<?php echo rlEsc($dateTo); ?>" class="cc-input pm-num">
+                </div>
+                <?php endif; ?>
+            </form>
+        </div>
+    </div>
+
+    <!-- Status Pipeline Tabs -->
+    <div class="fl-tabs fl-tabs-scroll overflow-x-auto pb-1" role="tablist">
+        <a href="<?php echo rlEsc($buildSelfUrl(['status' => 'all'])); ?>" class="shrink-0 <?php echo $statusFilter === 'all' ? 'fl-on' : ''; ?>">
+            <i class="fa-solid fa-layer-group text-xs"></i>
             <span>ทั้งหมด</span>
-            <span class="pm-num text-xs fl-tab-count">(<?php echo number_format($total_in_range); ?>)</span>
+            <span class="pm-num text-xs opacity-80">(<?php echo number_format(array_sum($statusCounts)); ?>)</span>
         </a>
         <?php foreach ($validStatuses as $stKey):
             $stMeta = repairStatusMeta($stKey);
-            $active = ($status_filter === $stKey);
-            $count  = (int)($status_counts[$stKey] ?? 0);
-            $tabQs  = http_build_query(array_filter([
-                'start_date' => $start_date,
-                'end_date'   => $end_date,
-                'status'     => $stKey,
-                'urgency'    => $urgency_filter  !== 'all' ? $urgency_filter  : '',
-                'category'   => $category_filter !== 'all' ? $category_filter : '',
-                'q'          => $search,
-            ], fn($v) => $v !== '' && $v !== null));
+            $cnt    = (int)($statusCounts[$stKey] ?? 0);
         ?>
-        <a href="?<?php echo $tabQs; ?>" class="shrink-0 <?php echo $active ? 'fl-on' : ''; ?>">
-            <i class="fa-solid <?php echo $stMeta['icon']; ?> text-xs" aria-hidden="true"></i>
-            <span><?php echo htmlspecialchars($stMeta['label'], ENT_QUOTES, 'UTF-8'); ?></span>
-            <span class="pm-num text-xs fl-tab-count">(<?php echo number_format($count); ?>)</span>
+        <a href="<?php echo rlEsc($buildSelfUrl(['status' => $stKey])); ?>" class="shrink-0 <?php echo $statusFilter === $stKey ? 'fl-on' : ''; ?>">
+            <i class="fa-solid <?php echo $stMeta['icon']; ?> text-xs"></i>
+            <span><?php echo rlEsc($stMeta['label']); ?></span>
+            <span class="pm-num text-xs opacity-80">(<?php echo number_format($cnt); ?>)</span>
         </a>
         <?php endforeach; ?>
     </div>
 
-    <!-- ============= Desktop table view (md+) ============= -->
-    <div class="hidden md:block fl-box">
+    <?php if ($viewMode === 'kanban'):
+        $kanbanCols = [
+            ['title' => 'รอรับงาน',       'tone' => 'fl-tone-warn',  'statuses' => ['รอดำเนินการ']],
+            ['title' => 'รับงานแล้ว',     'tone' => 'fl-tone-info',  'statuses' => ['รับงานแล้ว']],
+            ['title' => 'กำลังซ่อม',      'tone' => 'fl-tone-brand', 'statuses' => ['กำลังซ่อม']],
+            ['title' => 'รออะไหล่ / ส่งนอก', 'tone' => 'fl-tone-warn', 'statuses' => ['รออะไหล่', 'ส่งต่อภายนอก']],
+            ['title' => 'รอตรวจรับคืน',   'tone' => 'fl-tone-info',  'statuses' => ['รอตรวจรับงาน']],
+            ['title' => 'ปิดงานแล้ว',     'tone' => 'fl-tone-ok',    'statuses' => ['ซ่อมเสร็จ', 'ซ่อมไม่ได้']],
+        ];
+    ?>
+    <!-- ============= Kanban View ============= -->
+    <div class="rl-kanban">
+        <?php foreach ($kanbanCols as $col):
+            $colItems = array_values(array_filter($pagedItems, fn($x) => in_array($x['status'], $col['statuses'], true)));
+        ?>
+        <div class="rl-kcol space-y-2.5">
+            <div class="flex items-center justify-between px-1">
+                <span class="text-xs font-bold fl-t-strong"><?php echo rlEsc($col['title']); ?></span>
+                <span class="fl-status <?php echo $col['tone']; ?> pm-num text-[11px]"><?php echo count($colItems); ?></span>
+            </div>
+            <?php if (empty($colItems)): ?>
+                <div class="text-center py-8 text-xs fl-t-sub">ไม่มีใบงาน</div>
+            <?php else: foreach ($colItems as $item):
+                $docNo = !empty($item['doc_no']) ? $item['doc_no'] : ('#R' . str_pad((string)$item['id'], 4, '0', STR_PAD_LEFT));
+                $uTone = $urgencyToneMap[$item['urgency']] ?? 'fl-tone-neutral';
+                $hrs   = (int)($item['age_hours'] ?? 0);
+                $isClosed = in_array($item['status'], ['ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก'], true);
+                $slaOver  = !$isClosed && (($item['urgency'] === 'ด่วนมาก' && $hrs > 4) || ($item['urgency'] === 'ด่วน' && $hrs > 24) || ($item['urgency'] === 'ปกติ' && $hrs > 72));
+            ?>
+            <div class="rl-kcard space-y-1.5" onclick="openRepairDrawer(<?php echo (int)$item['id']; ?>)">
+                <div class="flex items-center justify-between gap-1">
+                    <span class="text-[11px] font-mono font-bold fl-t-brand"><?php echo rlEsc($docNo); ?></span>
+                    <span class="fl-status <?php echo $uTone; ?> text-[10px]"><?php echo rlEsc($item['urgency']); ?></span>
+                </div>
+                <p class="text-xs font-bold fl-t-strong line-clamp-2"><?php echo rlEsc($item['model']); ?></p>
+                <p class="text-[11px] fl-t-sub line-clamp-2"><?php echo rlEsc($item['problem_description']); ?></p>
+                <div class="flex flex-wrap items-center justify-between gap-1 pt-1 border-t fl-bd text-[11px] fl-t-sub">
+                    <span class="truncate max-w-[9rem]"><?php echo rlEsc($item['effective_assigned_to'] ?: 'ยังไม่ระบุช่าง'); ?></span>
+                    <?php if ($slaOver): ?>
+                    <span class="fl-status fl-tone-bad text-[10px] pm-num">เกิน SLA (<?php echo $hrs; ?>ชม.)</span>
+                    <?php else: ?>
+                    <span class="pm-num"><?php echo $hrs; ?> ชม.</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endforeach; endif; ?>
+        </div>
+        <?php endforeach; ?>
+    </div>
+
+    <?php else: ?>
+    <!-- ============= Table View ============= -->
+    <div class="fl-box">
         <div class="fl-table-wrap">
-            <table class="fl-table">
+            <table class="fl-table min-w-[980px]">
                 <thead>
                     <tr>
-                        <th>วันที่</th>
-                        <th>ครุภัณฑ์ / เลขครุภัณฑ์</th>
-                        <th>เจ้าหน้าที่</th>
-                        <th>ปัญหา</th>
-                        <th>ความเร่งด่วน</th>
+                        <th>เลขที่ / เวลาแจ้ง</th>
+                        <th>รายการ / จุดติดตั้ง</th>
+                        <th>อาการ &amp; ช่างผู้รับผิดชอบ</th>
+                        <th>ต้นทุนจริง (TCO)</th>
+                        <th>ความเร่งด่วน / SLA</th>
                         <th>สถานะ</th>
-                        <th class="text-right">การจัดการ</th>
+                        <th class="text-right">จัดการใบงาน</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (empty($repairs)): ?>
+                    <?php if (empty($pagedItems)): ?>
                     <tr>
                         <td colspan="7">
                             <div class="fl-empty">
-                                <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
-                                <b>ไม่พบรายการส่งซ่อมตามเงื่อนไขที่เลือก</b>
-                                <?php if ($active_filters > 0): ?>
-                                <a href="repair_list" class="cc-btn cc-btn-ghost cc-btn-sm mt-2">
-                                    <i class="fa-solid fa-rotate-left text-xs" aria-hidden="true"></i>ล้างตัวกรอง
-                                </a>
-                                <?php endif; ?>
+                                <i class="fa-regular fa-folder-open"></i>
+                                <b>ไม่พบรายการงานซ่อมตามตัวกรองที่เลือก</b>
                             </div>
                         </td>
                     </tr>
-                    <?php else: foreach ($repairs as $r):
-                        $sm = repairStatusMeta($r['status'] ?? '');
-                        $um = repairUrgencyMeta($r['urgency'] ?? '');
-                        $sTone = $repairToneMap[$r['status'] ?? ''] ?? 'fl-tone-neutral';
-                        $uTone = $urgencyToneMap[$r['urgency'] ?? ''] ?? 'fl-tone-neutral';
+                    <?php else: foreach ($pagedItems as $r):
+                        $sm       = repairStatusMeta($r['status']);
+                        $um       = repairUrgencyMeta($r['urgency']);
+                        $sTone    = $repairToneMap[$r['status']] ?? 'fl-tone-neutral';
+                        $uTone    = $urgencyToneMap[$r['urgency']] ?? 'fl-tone-neutral';
+                        $docNo    = !empty($r['doc_no']) ? $r['doc_no'] : ('#R' . str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT));
+                        $hrs      = (int)($r['age_hours'] ?? 0);
+                        $isClosed = in_array($r['status'], ['ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก'], true);
+                        $slaOver  = !$isClosed && (($r['urgency'] === 'ด่วนมาก' && $hrs > 4) || ($r['urgency'] === 'ด่วน' && $hrs > 24) || ($r['urgency'] === 'ปกติ' && $hrs > 72));
+                        $trueCost = (float)($r['true_repair_cost'] ?? 0);
+                        $partsCost= (float)($r['actual_parts_cost'] ?? 0);
                     ?>
                     <tr>
                         <td class="whitespace-nowrap">
-                            <p class="text-xs fl-t-sub font-mono">#R<?php echo str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT); ?></p>
-                            <p class="text-xs fl-t-strong mt-0.5"><?php echo htmlspecialchars(thaiDate($r['created_at'], true), ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p class="text-xs font-mono font-bold fl-t-strong"><?php echo rlEsc($docNo); ?></p>
+                            <p class="text-xs fl-t-sub mt-0.5"><?php echo rlEsc(thaiDate($r['created_at'], true)); ?></p>
+                            <span class="text-[11px] fl-t-sub"><?php echo rlEsc($typeLabelMap[$r['repair_type'] ?? 'asset'] ?? 'ครุภัณฑ์'); ?></span>
                         </td>
                         <td>
-                            <p class="text-sm font-semibold fl-t-strong"><?php echo htmlspecialchars($r['model'], ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p class="text-sm font-semibold fl-t-strong"><?php echo rlEsc($r['model']); ?></p>
                             <p class="text-xs fl-t-sub mt-0.5">
-                                <span class="font-mono"><?php echo htmlspecialchars($r['serial_number'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                <?php if (!empty($r['asset_category_label'])): ?>
-                                <span class="mx-1">·</span>
-                                <?php echo htmlspecialchars($r['asset_category_label'], ENT_QUOTES, 'UTF-8'); ?>
-                                <?php endif; ?>
+                                <?php if (!empty($r['serial_number'])): ?><span class="font-mono"><?php echo rlEsc($r['serial_number']); ?></span> · <?php endif; ?>
+                                <?php echo rlEsc($r['repair_location']); ?>
                             </p>
-                        </td>
-                        <td>
-                            <p class="text-sm fl-t-strong"><?php echo htmlspecialchars($r['staff_name'], ENT_QUOTES, 'UTF-8'); ?></p>
-                            <p class="text-xs fl-t-sub mt-0.5"><?php echo htmlspecialchars($r['repair_location'], ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p class="text-[11px] fl-t-sub">ผู้แจ้ง: <?php echo rlEsc($r['staff_name']); ?> (<?php echo rlEsc($r['effective_department_name'] ?: '-'); ?>)</p>
                         </td>
                         <td class="max-w-xs">
-                            <p class="text-sm fl-t truncate" title="<?php echo htmlspecialchars((string)($r['problem_description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string)($r['problem_description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></p>
-                            <?php if (!empty($r['repair_notes'])): ?>
-                            <p class="text-xs fl-t-sub mt-1 truncate" title="<?php echo htmlspecialchars((string)$r['repair_notes'], ENT_QUOTES, 'UTF-8'); ?>"><i class="fa-regular fa-note-sticky mr-1" aria-hidden="true"></i><?php echo htmlspecialchars((string)$r['repair_notes'], ENT_QUOTES, 'UTF-8'); ?></p>
-                            <?php endif; ?>
-                            <?php if (!empty($r['parts_req_summary'])): ?>
-                            <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                <?php foreach ($r['parts_req_summary'] as $prq):
-                                    $prTone = ($prq['status'] === 'issued') ? 'fl-tone-ok' : (($prq['status'] === 'rejected') ? 'fl-tone-bad' : 'fl-tone-info');
-                                ?>
-                                <a href="<?php echo htmlspecialchars(publicUrl('pm/inventory/requisition_view?id=' . (int)$prq['id']), ENT_QUOTES, 'UTF-8'); ?>"
-                                   class="fl-status <?php echo $prTone; ?> text-[11px] hover:underline" title="ดูใบเบิกอะไหล่">
-                                    <i class="fa-solid fa-boxes-packing text-[10px]" aria-hidden="true"></i>
-                                    <span class="pm-num"><?php echo htmlspecialchars($prq['doc_no'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            <p class="text-sm fl-t truncate" title="<?php echo rlEsc($r['problem_description']); ?>"><?php echo rlEsc($r['problem_description']); ?></p>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                <?php if (!empty($r['effective_assigned_to'])): ?>
+                                <span class="fl-status fl-tone-neutral text-[11px]"><i class="fa-solid fa-user-gear text-[10px]"></i> <?php echo rlEsc($r['effective_assigned_to']); ?></span>
+                                <?php endif; ?>
+                                <?php if ((int)($r['is_warranty_claim'] ?? 0) === 1): ?>
+                                <span class="fl-status fl-tone-ok text-[11px]"><i class="fa-solid fa-shield-halved text-[10px]"></i> เคลมประกัน/MA</span>
+                                <?php endif; ?>
+                                <?php foreach (($r['parts_requisitions'] ?? []) as $prq): ?>
+                                <a href="<?php echo rlEsc(publicUrl('pm/inventory/requisition_view?id=' . (int)$prq['requisition_id'])); ?>" class="fl-status fl-tone-info text-[11px] pm-num hover:underline">
+                                    <i class="fa-solid fa-boxes-packing text-[10px]"></i> <?php echo rlEsc($prq['doc_no'] ?: ('#' . $prq['requisition_id'])); ?>
                                 </a>
                                 <?php endforeach; ?>
-                                <?php if ((float)($r['actual_parts_cost'] ?? 0) > 0): ?>
-                                <span class="text-xs font-semibold fl-t-brand pm-num">อะไหล่ <?php echo number_format((float)$r['actual_parts_cost'], 2); ?> บ.</span>
-                                <?php endif; ?>
                             </div>
+                        </td>
+                        <td class="whitespace-nowrap">
+                            <?php if ($trueCost > 0): ?>
+                                <p class="text-sm font-bold fl-t-strong pm-num"><?php echo number_format($trueCost, 2); ?> บ.</p>
+                                <?php if ($partsCost > 0): ?>
+                                <p class="text-[11px] fl-t-brand pm-num">อะไหล่คลัง <?php echo number_format($partsCost, 2); ?></p>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                <span class="text-xs fl-t-sub">-</span>
                             <?php endif; ?>
                         </td>
-                        <td>
+                        <td class="whitespace-nowrap">
                             <span class="fl-status <?php echo $uTone; ?>">
-                                <i class="fa-solid <?php echo $um['icon']; ?> text-[10px]" aria-hidden="true"></i>
-                                <?php echo htmlspecialchars($um['label'], ENT_QUOTES, 'UTF-8'); ?>
+                                <i class="fa-solid <?php echo $um['icon']; ?> text-[10px]"></i> <?php echo rlEsc($um['label']); ?>
                             </span>
+                            <div class="mt-1">
+                                <?php if ($slaOver): ?>
+                                <span class="fl-status fl-tone-bad text-[10px] pm-num"><i class="fa-solid fa-fire"></i> เกิน SLA (<?php echo $hrs; ?> ชม.)</span>
+                                <?php elseif (($r['clinical_impact'] ?? '') === 'patient_critical' && !$isClosed): ?>
+                                <span class="fl-status fl-tone-bad text-[10px]"><i class="fa-solid fa-heart-pulse"></i> กระทบผู้ป่วยวิกฤต</span>
+                                <?php else: ?>
+                                <span class="text-[11px] fl-t-sub pm-num">ใช้เวลา <?php echo $hrs; ?> ชม.</span>
+                                <?php endif; ?>
+                            </div>
                         </td>
                         <td>
                             <span class="fl-status <?php echo $sTone; ?>">
-                                <i class="fa-solid <?php echo $sm['icon']; ?> text-[10px]" aria-hidden="true"></i>
-                                <?php echo htmlspecialchars($sm['label'], ENT_QUOTES, 'UTF-8'); ?>
+                                <i class="fa-solid <?php echo $sm['icon']; ?> text-[10px]"></i> <?php echo rlEsc($sm['label']); ?>
                             </span>
                         </td>
                         <td class="text-right whitespace-nowrap">
                             <div class="inline-flex items-center gap-1.5">
-                                <?php if ($canReqParts): ?>
-                                <a href="<?php echo htmlspecialchars(publicUrl('pm/inventory/requisition?warehouse_id=7&repair_id=' . (int)$r['id']), ENT_QUOTES, 'UTF-8'); ?>"
-                                   class="cc-btn cc-btn-ghost cc-btn-sm" title="เบิกอะไหล่ซ่อมจากคลังช่าง">
-                                    <i class="fa-solid fa-screwdriver-wrench text-xs" aria-hidden="true"></i>เบิกอะไหล่คลังช่าง
-                                </a>
-                                <?php endif; ?>
-                                <a href="repair_print?id=<?php echo (int)$r['id']; ?>" target="_blank"
-                                   class="cc-btn cc-btn-ghost cc-btn-sm" title="พิมพ์ใบงานขอซ่อม">
-                                    <i class="fa-solid fa-print text-xs" aria-hidden="true"></i>พิมพ์ใบงาน
-                                </a>
-                                <a href="repair_print_external?id=<?php echo (int)$r['id']; ?>" target="_blank"
-                                   class="cc-btn cc-btn-ghost cc-btn-sm" title="พิมพ์ใบส่งต่อภายนอก">
-                                    <i class="fa-solid fa-file-export text-xs" aria-hidden="true"></i>ส่งต่อภายนอก
-                                </a>
-                                <button type="button" onclick='openStatusModal(<?php echo htmlspecialchars(json_encode($r), ENT_QUOTES, "UTF-8"); ?>)'
-                                        class="cc-btn cc-btn-primary cc-btn-sm">
-                                    <i class="fa-solid fa-pen text-xs" aria-hidden="true"></i>อัปเดตสถานะ
+                                <button type="button" onclick="openRepairDrawer(<?php echo (int)$r['id']; ?>)" class="cc-btn cc-btn-primary cc-btn-sm">
+                                    <i class="fa-solid fa-screwdriver-wrench text-xs"></i> จัดการ / ไทม์ไลน์
                                 </button>
+                                <a href="repair_print?id=<?php echo (int)$r['id']; ?>" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm" title="พิมพ์ใบงานขอซ่อม">
+                                    <i class="fa-solid fa-print text-xs"></i>
+                                </a>
+                                <a href="repair_print_external?id=<?php echo (int)$r['id']; ?>" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm" title="พิมพ์ใบส่งซ่อมภายนอก">
+                                    <i class="fa-solid fa-file-export text-xs"></i>
+                                </a>
                             </div>
                         </td>
                     </tr>
@@ -494,370 +620,408 @@ include __DIR__ . '/../src/header.php';
         </div>
     </div>
 
-    <!-- ============= Mobile card view (< md) ============= -->
-    <div class="md:hidden space-y-3">
-        <?php if (empty($repairs)): ?>
-        <div class="fl-box">
-            <div class="fl-empty">
-                <i class="fa-regular fa-folder-open" aria-hidden="true"></i>
-                <b>ไม่พบรายการส่งซ่อมตามเงื่อนไขที่เลือก</b>
-                <?php if ($active_filters > 0): ?>
-                <a href="repair_list" class="cc-btn cc-btn-ghost cc-btn-sm mt-2">
-                    <i class="fa-solid fa-rotate-left text-xs" aria-hidden="true"></i>ล้างตัวกรอง
-                </a>
-                <?php endif; ?>
-            </div>
-        </div>
-        <?php else: foreach ($repairs as $r):
-            $sm = repairStatusMeta($r['status'] ?? '');
-            $um = repairUrgencyMeta($r['urgency'] ?? '');
-            $sTone = $repairToneMap[$r['status'] ?? ''] ?? 'fl-tone-neutral';
-            $uTone = $urgencyToneMap[$r['urgency'] ?? ''] ?? 'fl-tone-neutral';
-        ?>
-        <div class="fl-box">
-            <div class="fl-box-body">
-                <div class="flex items-start justify-between gap-3 mb-3">
-                    <div class="min-w-0 flex-1">
-                        <p class="text-xs fl-t-sub font-mono">#R<?php echo str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT); ?> · <?php echo htmlspecialchars(thaiDate($r['created_at'], true), ENT_QUOTES, 'UTF-8'); ?></p>
-                        <p class="text-sm font-semibold fl-t-strong mt-1"><?php echo htmlspecialchars($r['model'], ENT_QUOTES, 'UTF-8'); ?></p>
-                        <p class="text-xs fl-t-sub mt-0.5 font-mono"><?php echo htmlspecialchars($r['serial_number'], ENT_QUOTES, 'UTF-8'); ?></p>
-                    </div>
-                    <div class="flex flex-col items-end gap-1">
-                        <span class="fl-status <?php echo $sTone; ?>">
-                            <i class="fa-solid <?php echo $sm['icon']; ?> text-[10px]" aria-hidden="true"></i><?php echo htmlspecialchars($sm['label'], ENT_QUOTES, 'UTF-8'); ?>
-                        </span>
-                        <span class="fl-status <?php echo $uTone; ?>">
-                            <i class="fa-solid <?php echo $um['icon']; ?> text-[10px]" aria-hidden="true"></i><?php echo htmlspecialchars($um['label'], ENT_QUOTES, 'UTF-8'); ?>
-                        </span>
-                    </div>
-                </div>
-
-                <div class="space-y-2 text-xs">
-                    <div class="flex gap-2">
-                        <i class="fa-regular fa-user fl-t-sub w-4 mt-0.5" aria-hidden="true"></i>
-                        <div class="flex-1 min-w-0">
-                            <p class="fl-t-strong"><?php echo htmlspecialchars($r['staff_name'], ENT_QUOTES, 'UTF-8'); ?></p>
-                            <p class="fl-t-sub"><?php echo htmlspecialchars($r['repair_location'], ENT_QUOTES, 'UTF-8'); ?></p>
-                        </div>
-                    </div>
-                    <div class="flex gap-2">
-                        <i class="fa-regular fa-circle-question fl-t-sub w-4 mt-0.5" aria-hidden="true"></i>
-                        <p class="fl-t flex-1"><?php echo htmlspecialchars((string)($r['problem_description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></p>
-                    </div>
-                    <?php if (!empty($r['repair_notes'])): ?>
-                    <div class="flex gap-2">
-                        <i class="fa-regular fa-note-sticky fl-t-sub w-4 mt-0.5" aria-hidden="true"></i>
-                        <p class="fl-t-sub flex-1"><?php echo htmlspecialchars($r['repair_notes'], ENT_QUOTES, 'UTF-8'); ?></p>
-                    </div>
-                    <?php endif; ?>
-                    <?php if (!empty($r['parts_req_summary'])): ?>
-                    <div class="flex flex-wrap items-center gap-1.5 pt-1">
-                        <?php foreach ($r['parts_req_summary'] as $prq): ?>
-                        <a href="<?php echo htmlspecialchars(publicUrl('pm/inventory/requisition_view?id=' . (int)$prq['id']), ENT_QUOTES, 'UTF-8'); ?>"
-                           class="fl-status fl-tone-info text-[11px] pm-num">
-                            <i class="fa-solid fa-boxes-packing text-[10px]" aria-hidden="true"></i> <?php echo htmlspecialchars($prq['doc_no'], ENT_QUOTES, 'UTF-8'); ?>
-                        </a>
-                        <?php endforeach; ?>
-                        <?php if ((float)($r['actual_parts_cost'] ?? 0) > 0): ?>
-                        <span class="font-semibold fl-t-brand pm-num">ต้นทุนอะไหล่ <?php echo number_format((float)$r['actual_parts_cost'], 2); ?> บาท</span>
-                        <?php endif; ?>
-                    </div>
-                    <?php endif; ?>
-                </div>
-
-                <div class="mt-3 flex flex-wrap gap-2">
-                    <?php if ($canReqParts): ?>
-                    <a href="<?php echo htmlspecialchars(publicUrl('pm/inventory/requisition?warehouse_id=7&repair_id=' . (int)$r['id']), ENT_QUOTES, 'UTF-8'); ?>"
-                       class="flex-1 rl-mob-btn cc-btn cc-btn-ghost cc-btn-sm">
-                        <i class="fa-solid fa-screwdriver-wrench text-xs" aria-hidden="true"></i>เบิกอะไหล่คลังช่าง
-                    </a>
-                    <?php endif; ?>
-                    <a href="repair_print?id=<?php echo (int)$r['id']; ?>" target="_blank" class="flex-1 rl-mob-btn cc-btn cc-btn-ghost cc-btn-sm">
-                        <i class="fa-solid fa-print text-xs" aria-hidden="true"></i>พิมพ์ใบงาน
-                    </a>
-                    <a href="repair_print_external?id=<?php echo (int)$r['id']; ?>" target="_blank" class="flex-1 rl-mob-btn cc-btn cc-btn-ghost cc-btn-sm">
-                        <i class="fa-solid fa-file-export text-xs" aria-hidden="true"></i>ส่งต่อภายนอก
-                    </a>
-                    <button type="button" onclick='openStatusModal(<?php echo htmlspecialchars(json_encode($r), ENT_QUOTES, "UTF-8"); ?>)'
-                            class="flex-1 rl-mob-btn cc-btn cc-btn-primary cc-btn-sm">
-                        <i class="fa-solid fa-pen text-xs" aria-hidden="true"></i>อัปเดตสถานะ
-                    </button>
-                </div>
-            </div>
-        </div>
-        <?php endforeach; endif; ?>
-    </div>
-
-    <!-- Pagination -->
-    <?php if ($total_pages > 1): ?>
+    <?php if ($totalPages > 1): ?>
     <div class="flex items-center justify-between gap-3 flex-wrap">
-        <p class="text-xs fl-t-sub pm-num">
-            หน้า <?php echo $page; ?> จาก <?php echo $total_pages; ?>
-            <span class="mx-1">·</span>
-            แสดง <?php echo number_format(min($per_page, $total_filtered - $offset)); ?> จาก <?php echo number_format($total_filtered); ?> รายการ
-        </p>
-        <div class="inline-flex flex-wrap items-center gap-1">
-            <?php
-            $pageLink = function($p) use ($start_date, $end_date, $status_filter, $urgency_filter, $category_filter, $search) {
-                $qs = http_build_query(array_filter([
-                    'start_date' => $start_date,
-                    'end_date'   => $end_date,
-                    'status'     => $status_filter   !== 'all' ? $status_filter   : '',
-                    'urgency'    => $urgency_filter  !== 'all' ? $urgency_filter  : '',
-                    'category'   => $category_filter !== 'all' ? $category_filter : '',
-                    'q'          => $search,
-                    'page'       => $p > 1 ? $p : '',
-                ], fn($v) => $v !== '' && $v !== null));
-                return "?$qs";
-            };
-            ?>
-            <a href="<?php echo $page > 1 ? $pageLink($page - 1) : '#'; ?>"
-               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $page > 1 ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าก่อนหน้า">
-                <i class="fa-solid fa-chevron-left text-xs" aria-hidden="true"></i>
-            </a>
-            <?php
-            $startP = max(1, $page - 2);
-            $endP   = min($total_pages, $page + 2);
-            if ($startP > 1) { echo '<a href="'.$pageLink(1).'" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">1</a>'; if ($startP > 2) echo '<span class="px-1 fl-t-sub">…</span>'; }
-            for ($p = $startP; $p <= $endP; $p++):
-                $active = ($p === $page);
-            ?>
-            <a href="<?php echo $pageLink($p); ?>"
-               class="cc-btn cc-btn-sm pm-num <?php echo $active ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"><?php echo $p; ?></a>
+        <p class="text-xs fl-t-sub pm-num">หน้า <?php echo $currentPage; ?> จาก <?php echo $totalPages; ?> (ทั้งหมด <?php echo number_format($totalItems); ?> รายการ)</p>
+        <div class="inline-flex flex-wrap gap-1">
+            <?php for ($p = max(1, $currentPage - 3); $p <= min($totalPages, $currentPage + 3); $p++): ?>
+            <a href="<?php echo rlEsc($buildSelfUrl(['page' => $p > 1 ? $p : ''])); ?>" class="cc-btn cc-btn-sm pm-num <?php echo $p === $currentPage ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"><?php echo $p; ?></a>
             <?php endfor; ?>
-            <?php if ($endP < $total_pages) { if ($endP < $total_pages - 1) echo '<span class="px-1 fl-t-sub">…</span>'; echo '<a href="'.$pageLink($total_pages).'" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">'.$total_pages.'</a>'; } ?>
-            <a href="<?php echo $page < $total_pages ? $pageLink($page + 1) : '#'; ?>"
-               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $page < $total_pages ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าถัดไป">
-                <i class="fa-solid fa-chevron-right text-xs" aria-hidden="true"></i>
-            </a>
         </div>
     </div>
     <?php endif; ?>
+    <?php endif; ?>
 </div>
 
-<!-- ============= Filter Modal ============= -->
-<div id="filterModal" data-modal role="dialog" aria-modal="true" aria-labelledby="filterModalTitle" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="fl-box w-full max-w-md" tabindex="-1">
+<!-- ============= Top-Layer Repair Detail & Technician Action Drawer ============= -->
+<dialog id="repairDrawerDialog" class="fl-modal">
+    <div class="fl-modal-card" style="max-width: 64rem;">
         <div class="fl-modal-head">
-            <span id="filterModalTitle">ตัวกรองรายการซ่อม</span>
-            <button type="button" onclick="closeFilterModal()" aria-label="ปิด" class="fl-iconbtn"><i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i></button>
-        </div>
-        <form method="GET" id="filterForm">
-            <div class="fl-modal-body space-y-4">
-                <?php if ($search !== ''): ?><input type="hidden" name="q" value="<?php echo htmlspecialchars($search, ENT_QUOTES, 'UTF-8'); ?>"><?php endif; ?>
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label for="filter_start_date" class="cc-label">วันที่เริ่มต้น</label>
-                        <input type="date" name="start_date" id="filter_start_date" value="<?php echo htmlspecialchars($start_date, ENT_QUOTES, 'UTF-8'); ?>" class="cc-input">
-                    </div>
-                    <div>
-                        <label for="filter_end_date" class="cc-label">วันที่สิ้นสุด</label>
-                        <input type="date" name="end_date" id="filter_end_date" value="<?php echo htmlspecialchars($end_date, ENT_QUOTES, 'UTF-8'); ?>" class="cc-input">
-                    </div>
-                </div>
-                <div>
-                    <label for="filter_status" class="cc-label">สถานะ</label>
-                    <select name="status" id="filter_status" class="cc-select">
-                        <option value="" <?php echo $status_filter === 'all' ? 'selected' : ''; ?>>ทั้งหมด</option>
-                        <?php foreach ($validStatuses as $s): ?>
-                        <option value="<?php echo htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $status_filter === $s ? 'selected' : ''; ?>><?php echo htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div>
-                    <label for="filter_urgency" class="cc-label">ความเร่งด่วน</label>
-                    <select name="urgency" id="filter_urgency" class="cc-select">
-                        <option value="" <?php echo $urgency_filter === 'all' ? 'selected' : ''; ?>>ทั้งหมด</option>
-                        <?php foreach ($validUrgencies as $u): ?>
-                        <option value="<?php echo htmlspecialchars($u, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $urgency_filter === $u ? 'selected' : ''; ?>><?php echo htmlspecialchars($u, ENT_QUOTES, 'UTF-8'); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div>
-                    <label for="filter_category" class="cc-label">ประเภทครุภัณฑ์</label>
-                    <select name="category" id="filter_category" class="cc-select">
-                        <option value="" <?php echo $category_filter === 'all' ? 'selected' : ''; ?>>ทั้งหมด</option>
-                        <?php foreach (assetCategories() as $catSlug => $catLabel): ?>
-                        <option value="<?php echo htmlspecialchars($catSlug, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $category_filter === $catSlug ? 'selected' : ''; ?>><?php echo htmlspecialchars($catLabel, ENT_QUOTES, 'UTF-8'); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-            </div>
-            <div class="fl-modal-foot justify-between">
-                <a href="repair_list" class="cc-btn cc-btn-ghost cc-btn-sm">ล้างทั้งหมด</a>
-                <div class="flex gap-2">
-                    <button type="button" onclick="closeFilterModal()" class="cc-btn cc-btn-ghost cc-btn-sm">ยกเลิก</button>
-                    <button type="submit" class="cc-btn cc-btn-primary cc-btn-sm">ใช้ตัวกรอง</button>
-                </div>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- ============= Status Modal ============= -->
-<div id="statusModal" data-modal role="dialog" aria-modal="true" aria-labelledby="statusModalTitle" aria-hidden="true" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="fl-box w-full max-w-lg max-h-[90vh] flex flex-col" tabindex="-1">
-        <div class="fl-modal-head">
-            <span id="statusModalTitle">อัปเดตสถานะการซ่อม</span>
-            <button type="button" onclick="closeStatusModal()" aria-label="ปิด" class="fl-iconbtn"><i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i></button>
-        </div>
-
-        <!-- Summary card ของ repair -->
-        <div class="px-5 py-3.5 fl-bg-sunken border-b fl-bd space-y-2">
             <div>
-                <p class="text-xs fl-t-sub font-mono" id="sumRepairId"></p>
-                <p class="text-sm font-semibold fl-t-strong mt-1" id="sumModel"></p>
-                <p class="text-xs fl-t-sub mt-0.5" id="sumStaffLocation"></p>
-                <p class="text-xs fl-t mt-2 italic" id="sumProblem"></p>
+                <h3 id="drwTitle" class="text-base font-bold fl-t-strong">ใบงานซ่อม</h3>
+                <p id="drwSub" class="text-xs fl-t-sub font-mono mt-0.5"></p>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t fl-bd">
-                <div class="text-xs fl-t-sub" id="sumPartsInfo">ยังไม่มีใบเบิกอะไหล่จากคลัง</div>
-                <?php if ($canReqParts): ?>
-                <a href="#" id="modalReqPartsLink" class="cc-btn cc-btn-ghost cc-btn-sm">
-                    <i class="fa-solid fa-screwdriver-wrench text-xs" aria-hidden="true"></i>เบิกอะไหล่คลังช่าง
-                </a>
-                <?php endif; ?>
-            </div>
+            <button type="button" onclick="closeRepairDrawer()" class="fl-iconbtn" aria-label="ปิด">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
         </div>
 
-        <form method="POST" id="statusForm" class="flex-1 flex flex-col rl-modal-form">
-            <?php echo csrfField(); ?>
-            <input type="hidden" name="repair_id" id="repair_id">
+        <div class="fl-modal-body">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- ซ้าย: ข้อมูลใบงาน + ประกัน/MA + รูปถ่าย + ไทม์ไลน์ -->
+                <div class="lg:col-span-5 space-y-4">
+                    <div id="drwSummaryBox" class="p-3.5 rounded-xl fl-bg-sunken border fl-bd text-xs space-y-1.5"></div>
 
-            <div class="fl-modal-body space-y-4">
-                <div>
-                    <label for="status" class="cc-label">สถานะ <span class="text-rose-500">*</span></label>
-                    <select name="status" id="status" required onchange="toggleFields()" class="cc-select">
-                        <?php foreach ($validStatuses as $s): ?>
-                        <option value="<?php echo htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <div id="drwWarrantyAlert" class="hidden fl-flash fl-flash-ok text-xs" style="margin:0;"></div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <?php if ($canReqParts): ?>
+                        <a href="#" id="drwReqPartsBtn" class="cc-btn cc-btn-ghost cc-btn-sm">
+                            <i class="fa-solid fa-boxes-packing text-xs"></i> เบิกอะไหล่คลังช่าง (WH-MAINT)
+                        </a>
+                        <?php endif; ?>
+                        <a href="#" id="drwLoanBackupBtn" class="hidden cc-btn cc-btn-ghost cc-btn-sm">
+                            <i class="fa-solid fa-hand-holding-medical text-xs"></i> จ่ายเครื่องสำรองให้หอผู้ป่วย
+                        </a>
+                    </div>
+
+                    <div id="drwAttachmentsSection" class="hidden space-y-1.5">
+                        <p class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-paperclip fl-t-brand mr-1"></i>รูปถ่ายอาการ / ใบตรวจซ่อม</p>
+                        <div id="drwAttachmentsList" class="flex flex-wrap gap-1.5"></div>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-bold fl-t-strong mb-2"><i class="fa-solid fa-clock-rotate-left fl-t-brand mr-1"></i>ไทม์ไลน์การดำเนินงาน (SLA Log)</p>
+                        <div id="drwTimelineList" class="pl-2 max-h-64 overflow-y-auto scroll-clean"></div>
+                    </div>
                 </div>
 
-                <div id="assignedToField" class="hidden">
-                    <label for="assigned_to" class="cc-label">ผู้รับงาน</label>
-                    <input type="text" name="assigned_to" id="assigned_to" maxlength="255" class="cc-input">
-                </div>
+                <!-- ขวา: ฟอร์มปฏิบัติการช่าง + 3 ถังต้นทุน + Cost Guard -->
+                <div class="lg:col-span-7">
+                    <form method="POST" id="drwActionForm" enctype="multipart/form-data" class="space-y-4 p-4 rounded-xl border fl-bd" style="background: var(--surface);">
+                        <?php echo csrfField(); ?>
+                        <input type="hidden" name="repair_id" id="f_drw_repair_id" value="">
 
-                <div id="externalVendorField" class="hidden">
-                    <label for="external_vendor" class="cc-label">ผู้ให้บริการภายนอก</label>
-                    <input type="text" name="external_vendor" id="external_vendor" maxlength="255" class="cc-input">
-                </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label for="f_drw_status" class="cc-label">สถานะการดำเนินงาน <span style="color: var(--danger-soft-ink);">*</span></label>
+                                <select name="status" id="f_drw_status" required class="cc-select">
+                                    <?php foreach ($validStatuses as $s): ?>
+                                    <option value="<?php echo rlEsc($s); ?>"><?php echo rlEsc($s); ?><?php echo $s === 'รอตรวจรับงาน' ? ' (ส่งให้ผู้แจ้งกดรับคืน)' : ''; ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="f_drw_assigned_user" class="cc-label">ช่างผู้รับผิดชอบหลัก</label>
+                                <select name="assigned_user_id" id="f_drw_assigned_user" class="cc-select">
+                                    <option value="">-- เลือกช่างผู้รับผิดชอบ --</option>
+                                    <?php foreach ($techUsers as $tu): ?>
+                                    <option value="<?php echo (int)$tu['id']; ?>"><?php echo rlEsc($tu['fullname'] . (!empty($tu['position']) ? ' (' . $tu['position'] . ')' : '')); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <input type="hidden" name="assigned_to" id="f_drw_assigned_to" value="">
+                            </div>
+                        </div>
 
-                <div id="costField" class="hidden">
-                    <label for="estimated_cost" class="cc-label">ประมาณการค่าใช้จ่าย (บาท)</label>
-                    <input type="number" step="0.01" min="0" name="estimated_cost" id="estimated_cost" placeholder="0.00" class="cc-input pm-num">
-                </div>
+                        <!-- ผู้ขาย/บริษัทซ่อมภายนอก (Body/Dialog-Portaled Combobox) + Warranty Cost Guard -->
+                        <div class="p-3 rounded-xl fl-bg-sunken border fl-bd space-y-3">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-shield-halved fl-t-brand mr-1"></i>การเคลมประกัน &amp; ผู้ให้บริการซ่อมภายนอก</span>
+                                <label class="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                                    <input type="checkbox" name="is_warranty_claim" id="f_drw_warranty_claim" value="1">
+                                    <span>งานเคลมในระยะรับประกัน / สัญญา MA</span>
+                                </label>
+                            </div>
 
-                <div>
-                    <label for="repair_notes" class="cc-label">บันทึกเพิ่มเติม</label>
-                    <textarea name="repair_notes" id="repair_notes" rows="3" maxlength="5000" placeholder="บันทึกความคืบหน้า..." class="cc-textarea"></textarea>
+                            <div class="relative">
+                                <label for="drwVendorCombo" class="cc-label">บริษัทซ่อมภายนอก / คู่สัญญา MA (ค้นหาทะเบียนผู้ขาย หรือพิมพ์ระบุ)</label>
+                                <input type="hidden" name="vendor_id" id="f_drw_vendor_id" value="">
+                                <input type="text" name="external_vendor" id="drwVendorCombo" autocomplete="off" maxlength="255"
+                                       placeholder="พิมพ์ค้นหาผู้ขายในระบบ หรือระบุชื่อร้านซ่อม..." class="cc-input">
+                            </div>
+
+                            <div id="drwCostGuardWarn" class="hidden fl-flash fl-flash-warn text-xs flex-col items-start gap-1.5" style="margin:0;">
+                                <span><strong>ระบบป้องกันจ่ายซ้ำซ้อน (Warranty Cost Guard):</strong> ใบงานนี้ติ๊กเป็นงานเคลมประกัน/MA แต่มีการกรอกค่าซ่อมภายนอกมากกว่า 0 บาท</span>
+                                <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                                    <input type="checkbox" name="confirm_override_warranty_cost" id="f_drw_override_guard" value="1">
+                                    <span>ยืนยันว่าเป็นค่าใช้จ่ายส่วนเกินนอกเงื่อนไขรับประกัน (อนุญาตให้บันทึกยอดเงิน)</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- 3 ถังต้นทุนชัดเจน (ประเมิน | อะไหล่คลังจริง | ค่าแรง+อะไหล่นอก) -->
+                        <div class="p-3 rounded-xl fl-bg-sunken border fl-bd space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-coins fl-t-brand mr-1"></i>แยกโครงสร้างต้นทุนซ่อม 3 ส่วน (True TCO)</span>
+                                <span class="text-xs font-bold fl-t-brand pm-num" id="drwTrueTcoPreview">ต้นทุนจริงรวม: 0.00 บาท</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                                <div>
+                                    <label for="f_drw_est_cost" class="cc-label">1. ราคาประเมิน</label>
+                                    <input type="number" step="0.01" min="0" name="estimated_cost" id="f_drw_est_cost" placeholder="0.00" class="cc-input pm-num">
+                                </div>
+                                <div>
+                                    <label class="cc-label">2. อะไหล่คลังจริง</label>
+                                    <input type="text" id="f_drw_wh_parts_ro" readonly value="0.00" class="cc-input pm-num" style="opacity:.85;">
+                                </div>
+                                <div>
+                                    <label for="f_drw_ext_labor" class="cc-label">3. ค่าแรงภายนอก</label>
+                                    <input type="number" step="0.01" min="0" name="external_labor_cost" id="f_drw_ext_labor" placeholder="0.00" class="cc-input pm-num">
+                                </div>
+                                <div>
+                                    <label for="f_drw_ext_parts" class="cc-label">4. ค่าอะไหล่ภายนอก</label>
+                                    <input type="number" step="0.01" min="0" name="external_parts_cost" id="f_drw_ext_parts" placeholder="0.00" class="cc-input pm-num">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label for="f_drw_root_cause" class="cc-label">สาเหตุการชำรุด (Root Cause)</label>
+                                <input type="text" name="root_cause" id="f_drw_root_cause" maxlength="255" placeholder="เช่น แบตเตอรี่หมดอายุ, ชุดจ่ายไฟช็อต..." class="cc-input">
+                            </div>
+                            <div>
+                                <label for="f_drw_attachment" class="cc-label">แนบรูปหลังซ่อม / ใบเสนอราคา (ถ้ามี)</label>
+                                <input type="file" name="tech_attachment" id="f_drw_attachment" accept="image/jpeg,image/png,image/webp,application/pdf" class="cc-input" style="padding-top:6px;">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="f_drw_notes" class="cc-label">รายละเอียดการซ่อม / ข้อความแจ้งผู้ขอซ่อม</label>
+                            <textarea name="repair_notes" id="f_drw_notes" rows="2" maxlength="5000" placeholder="ระบุวิธีแก้ไข อะไหล่ที่เปลี่ยน หรือเหตุผลที่รออะไหล่..." class="cc-textarea"></textarea>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t fl-bd">
+                            <button type="button" onclick="closeRepairDrawer()" class="cc-btn cc-btn-ghost">ยกเลิก</button>
+                            <button type="submit" name="update_status" id="drwSubmitBtn" class="cc-btn cc-btn-primary">
+                                <i class="fa-solid fa-floppy-disk text-xs" id="drwSubmitIcon"></i>
+                                <span id="drwSubmitText">บันทึกผลการดำเนินงาน</span>
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
-
-            <div class="fl-modal-foot">
-                <button type="button" onclick="closeStatusModal()" class="cc-btn cc-btn-ghost cc-btn-sm">ยกเลิก</button>
-                <button type="submit" name="update_status" id="statusSubmitBtn" class="cc-btn cc-btn-primary cc-btn-sm">
-                    <i class="fa-solid fa-check text-xs" id="statusSubmitIcon" aria-hidden="true"></i>
-                    <span id="statusSubmitText">บันทึก</span>
-                </button>
-            </div>
-        </form>
+        </div>
     </div>
-</div>
+</dialog>
+
+<div id="rlVendorPop" class="rl-portal-pop pm-th" hidden></div>
 
 <script>
-// ===== Modal helpers (a11y: focus trap + restore + scroll lock via ModalA11y) =====
-function openFilterModal() { window.ModalA11y.open('filterModal'); }
-function closeFilterModal() { window.ModalA11y.close('filterModal'); }
+var RL_VENDORS = <?php echo json_encode($vendors, JSON_UNESCAPED_UNICODE); ?>;
+var rlCurrentPartsCost = 0;
 
-function openStatusModal(r) {
-    // Summary
-    document.getElementById('sumRepairId').textContent = '#R' + String(r.id).padStart(4, '0') + ' · แจ้งเมื่อ ' + r.created_at.slice(0, 16);
-    document.getElementById('sumModel').textContent = r.model + (r.serial_number ? ' · ' + r.serial_number : '');
-    document.getElementById('sumStaffLocation').textContent = r.staff_name + ' · ' + r.repair_location;
-    document.getElementById('sumProblem').textContent = '"' + (r.problem_description || '-') + '"';
+function rlEscHtml(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
-    const partsLink = document.getElementById('modalReqPartsLink');
-    if (partsLink) {
-        partsLink.href = <?php echo json_encode(publicUrl('pm/inventory/requisition?warehouse_id=7&repair_id=')); ?> + encodeURIComponent(r.id);
+function closeRepairDrawer() {
+    rlCloseVendorPop();
+    var dlg = document.getElementById('repairDrawerDialog');
+    if (dlg && dlg.open) dlg.close();
+}
+
+function rlRecalcTcoPreview() {
+    var extL = parseFloat(document.getElementById('f_drw_ext_labor').value || '0') || 0;
+    var extP = parseFloat(document.getElementById('f_drw_ext_parts').value || '0') || 0;
+    var isClaim = document.getElementById('f_drw_warranty_claim').checked;
+    var extSum = extL + extP;
+    var total = rlCurrentPartsCost + extSum;
+    document.getElementById('drwTrueTcoPreview').textContent = 'ต้นทุนจริงรวม: ' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท';
+
+    var warnBox = document.getElementById('drwCostGuardWarn');
+    if (isClaim && extSum > 0) {
+        warnBox.classList.remove('hidden');
+    } else {
+        warnBox.classList.add('hidden');
+        document.getElementById('f_drw_override_guard').checked = false;
     }
-    const partsInfo = document.getElementById('sumPartsInfo');
-    if (partsInfo) {
-        const reqs = Array.isArray(r.parts_req_summary) ? r.parts_req_summary : [];
-        const pCost = parseFloat(r.actual_parts_cost || '0') || 0;
-        if (reqs.length > 0) {
-            partsInfo.textContent = 'ใบเบิกอะไหล่: ' + reqs.map(x => x.doc_no).join(', ') + ' · ต้นทุนอะไหล่จ่ายจริง: ' + pCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท';
-        } else {
-            partsInfo.textContent = 'ยังไม่มีใบเบิกอะไหล่จากคลังช่าง';
+}
+
+['f_drw_ext_labor', 'f_drw_ext_parts', 'f_drw_warranty_claim'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) {
+        el.addEventListener('input', rlRecalcTcoPreview);
+        el.addEventListener('change', rlRecalcTcoPreview);
+    }
+});
+
+// ===== Dialog-Aware Portaled Vendor Combobox =====
+var vInp = document.getElementById('drwVendorCombo');
+var vPop = document.getElementById('rlVendorPop');
+
+function rlMountAndPosVendorPop() {
+    var host = vInp.closest('dialog[open]') || document.body;
+    if (vPop.parentNode !== host) host.appendChild(vPop);
+    var r = vInp.getBoundingClientRect();
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    vPop.style.width = Math.max(r.width, 260) + 'px';
+    vPop.style.left  = Math.max(8, r.left) + 'px';
+    if (vh - r.bottom < 180 && r.top > 200) {
+        vPop.style.top = Math.max(8, r.top - vPop.offsetHeight - 4) + 'px';
+    } else {
+        vPop.style.top = (r.bottom + 4) + 'px';
+    }
+}
+
+function rlRenderVendors(q) {
+    var kw = String(q || '').trim().toLowerCase();
+    var list = RL_VENDORS.filter(function(v) {
+        if (!kw) return true;
+        return ((v.vendor_code || '') + ' ' + v.name + ' ' + (v.phone || '')).toLowerCase().indexOf(kw) !== -1;
+    }).slice(0, 25);
+    if (!list.length) {
+        vPop.hidden = true;
+        return;
+    }
+    vPop.innerHTML = list.map(function(v, i) {
+        return '<div class="rl-combo-opt' + (i === 0 ? ' is-active' : '') + '" data-vid="' + v.id + '" data-vname="' + rlEscHtml(v.name) + '">'
+            + '<div class="font-semibold fl-t-strong">' + rlEscHtml(v.name) + '</div>'
+            + '<div class="text-[11px] fl-t-sub">' + rlEscHtml(v.vendor_code || '-') + (v.phone ? (' · โทร ' + rlEscHtml(v.phone)) : '') + '</div>'
+            + '</div>';
+    }).join('');
+    vPop.hidden = false;
+    rlMountAndPosVendorPop();
+}
+
+function rlCloseVendorPop() {
+    vPop.hidden = true;
+}
+
+vInp.addEventListener('focus', function() { rlRenderVendors(vInp.value); });
+vInp.addEventListener('input', function() {
+    document.getElementById('f_drw_vendor_id').value = '';
+    rlRenderVendors(vInp.value);
+});
+vInp.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && !vPop.hidden) { e.preventDefault(); e.stopPropagation(); rlCloseVendorPop(); return; }
+    if (vPop.hidden) return;
+    var opts = Array.from(vPop.querySelectorAll('.rl-combo-opt'));
+    if (!opts.length) return;
+    var idx = opts.findIndex(function(o) { return o.classList.contains('is-active'); });
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (idx >= 0) opts[idx].classList.remove('is-active');
+        idx = (idx + 1) % opts.length;
+        opts[idx].classList.add('is-active');
+        opts[idx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (idx >= 0) opts[idx].classList.remove('is-active');
+        idx = idx <= 0 ? opts.length - 1 : idx - 1;
+        opts[idx].classList.add('is-active');
+        opts[idx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        var pick = idx >= 0 ? opts[idx] : opts[0];
+        if (pick) {
+            document.getElementById('f_drw_vendor_id').value = pick.getAttribute('data-vid');
+            vInp.value = pick.getAttribute('data-vname');
+            rlCloseVendorPop();
         }
     }
-
-    // Form fields
-    document.getElementById('repair_id').value      = r.id;
-    document.getElementById('status').value         = r.status;
-    document.getElementById('assigned_to').value    = r.assigned_to || '';
-    document.getElementById('external_vendor').value= r.external_vendor || '';
-    document.getElementById('estimated_cost').value = r.estimated_cost || '';
-    document.getElementById('repair_notes').value   = r.repair_notes || '';
-
-    // Reset submit button
-    const btn = document.getElementById('statusSubmitBtn');
-    btn.disabled = false;
-    document.getElementById('statusSubmitIcon').className = 'fa-solid fa-check text-xs';
-    document.getElementById('statusSubmitText').textContent = 'บันทึก';
-
-    toggleFields();
-    window.ModalA11y.open('statusModal', document.getElementById('status'));
-}
-function closeStatusModal() { window.ModalA11y.close('statusModal'); }
-
-function toggleFields() {
-    const s = document.getElementById('status').value;
-    document.getElementById('assignedToField').classList.add('hidden');
-    document.getElementById('externalVendorField').classList.add('hidden');
-    document.getElementById('costField').classList.add('hidden');
-    if (['รับงานแล้ว','กำลังซ่อม','รออะไหล่'].includes(s)) {
-        document.getElementById('assignedToField').classList.remove('hidden');
-        document.getElementById('costField').classList.remove('hidden');
-    }
-    if (s === 'ส่งต่อภายนอก') {
-        document.getElementById('externalVendorField').classList.remove('hidden');
-        document.getElementById('costField').classList.remove('hidden');
-    }
-    if (s === 'ซ่อมเสร็จ') {
-        document.getElementById('assignedToField').classList.remove('hidden');
-        document.getElementById('externalVendorField').classList.remove('hidden');
-        document.getElementById('costField').classList.remove('hidden');
-    }
-}
-
-// ===== Loading state on submit =====
-// เปลี่ยน visual ทันที แต่ disable ปุ่มหลัง submit ออก (กันค่า name="update_status" หาย)
-document.getElementById('statusForm')?.addEventListener('submit', () => {
-    const btn  = document.getElementById('statusSubmitBtn');
-    const icon = document.getElementById('statusSubmitIcon');
-    const text = document.getElementById('statusSubmitText');
-    icon.className = 'fa-solid fa-spinner fa-spin text-xs';
-    text.textContent = 'กำลังบันทึก...';
-    btn.classList.add('opacity-60', 'cursor-not-allowed');
-    setTimeout(() => { btn.disabled = true; }, 0);
+});
+vPop.addEventListener('mousedown', function(e) {
+    var opt = e.target.closest('.rl-combo-opt');
+    if (!opt) return;
+    e.preventDefault();
+    document.getElementById('f_drw_vendor_id').value = opt.getAttribute('data-vid');
+    vInp.value = opt.getAttribute('data-vname');
+    rlCloseVendorPop();
+});
+document.addEventListener('mousedown', function(e) {
+    if (!vPop.hidden && !vPop.contains(e.target) && e.target !== vInp) rlCloseVendorPop();
 });
 
-// ===== Click outside to close =====
-window.addEventListener('click', (e) => {
-    const fm = document.getElementById('filterModal');
-    const sm = document.getElementById('statusModal');
-    if (e.target === fm) closeFilterModal();
-    if (e.target === sm) closeStatusModal();
+// ===== Open Repair Drawer =====
+function openRepairDrawer(id) {
+    var dlg = document.getElementById('repairDrawerDialog');
+    document.getElementById('drwTitle').textContent = 'กำลังโหลดใบงานซ่อม...';
+    document.getElementById('drwTimelineList').innerHTML = '';
+    if (!dlg.open) dlg.showModal();
+
+    fetch('repair_list?ajax=detail&id=' + encodeURIComponent(id), { credentials: 'same-origin' })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (!res.ok || !res.repair) return;
+            var r = res.repair;
+            var docNo = r.doc_no || ('#R' + String(r.id).padStart(4, '0'));
+            document.getElementById('drwTitle').textContent = r.model || 'ใบงานซ่อม';
+            document.getElementById('drwSub').textContent = docNo + ' · แจ้งเมื่อ ' + r.created_at + ' · ความเร่งด่วน: ' + r.urgency;
+
+            document.getElementById('drwSummaryBox').innerHTML =
+                '<div><strong>ผู้แจ้ง:</strong> ' + rlEscHtml(r.staff_name || '-') + (r.contact_phone ? (' (โทร ' + rlEscHtml(r.contact_phone) + ')') : '') + '</div>'
+                + '<div><strong>สถานที่ / หน่วยงาน:</strong> ' + rlEscHtml(r.repair_location || '-') + ' · ' + rlEscHtml(r.department_ref_name || r.department || '-') + '</div>'
+                + (r.asset_code || r.serial_number ? ('<div><strong>รหัสอ้างอิง:</strong> <span class="font-mono">' + rlEscHtml(r.asset_code || r.serial_number) + '</span></div>') : '')
+                + '<div><strong>อาการเสีย:</strong> ' + rlEscHtml(r.problem_description || '-') + '</div>'
+                + (r.replacement_loan_doc_no ? ('<div><strong>เครื่องสำรองที่จ่ายให้ยืม:</strong> <span class="font-mono fl-t-brand">' + rlEscHtml(r.replacement_loan_doc_no) + ' (' + rlEscHtml(r.replacement_asset_code || '') + ')</span></div>') : '');
+
+            var wAlert = document.getElementById('drwWarrantyAlert');
+            if (r.warranty_coverage && r.warranty_coverage.is_covered) {
+                wAlert.innerHTML = '<i class="fa-solid fa-shield-halved"></i><span><strong>อยู่ในประกัน/สัญญา MA:</strong> ' + rlEscHtml(r.warranty_coverage.coverage_summary) + '</span>';
+                wAlert.classList.remove('hidden');
+            } else {
+                wAlert.classList.add('hidden');
+            }
+
+            var reqBtn = document.getElementById('drwReqPartsBtn');
+            if (reqBtn) {
+                reqBtn.href = <?php echo json_encode(publicUrl('pm/inventory/requisition?warehouse_id=7&repair_id=')); ?> + encodeURIComponent(r.id);
+            }
+            var loanBtn = document.getElementById('drwLoanBackupBtn');
+            if (loanBtn) {
+                if (r.asset_id) {
+                    loanBtn.href = <?php echo json_encode(publicUrl('pm/asset/loan?loan_kind=repair_backup&linked_repair_id=')); ?> + encodeURIComponent(r.id);
+                    loanBtn.classList.remove('hidden');
+                } else {
+                    loanBtn.classList.add('hidden');
+                }
+            }
+
+            var attSec  = document.getElementById('drwAttachmentsSection');
+            var attList = document.getElementById('drwAttachmentsList');
+            if (Array.isArray(r.attachments) && r.attachments.length > 0) {
+                attList.innerHTML = r.attachments.map(function(a) {
+                    return '<a href="pm/attachment?id=' + encodeURIComponent(a.id) + '" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm"><i class="fa-solid fa-paperclip text-xs"></i> ' + rlEscHtml(a.original_name) + '</a>';
+                }).join('');
+                attSec.classList.remove('hidden');
+            } else {
+                attSec.classList.add('hidden');
+            }
+
+            var tl = Array.isArray(r.timeline) ? r.timeline : [];
+            document.getElementById('drwTimelineList').innerHTML = tl.length ? tl.map(function(t) {
+                return '<div class="rl-tl-item">'
+                    + '<span class="rl-tl-dot"></span>'
+                    + '<div class="text-xs font-bold fl-t-strong">' + rlEscHtml(t.to_status) + ' <span class="font-normal fl-t-sub pm-num">· ' + rlEscHtml(t.created_at) + '</span></div>'
+                    + (t.actor_name ? ('<div class="text-[11px] fl-t-sub">โดย ' + rlEscHtml(t.actor_name) + '</div>') : '')
+                    + (t.note ? ('<div class="text-xs fl-t mt-0.5">' + rlEscHtml(t.note) + '</div>') : '')
+                    + '</div>';
+            }).join('') : '<p class="text-xs fl-t-sub">ยังไม่มีบันทึกไทม์ไลน์</p>';
+
+            // Populate Form
+            document.getElementById('f_drw_repair_id').value = r.id;
+            document.getElementById('f_drw_status').value = r.status;
+            document.getElementById('f_drw_assigned_user').value = r.assigned_user_id ? String(r.assigned_user_id) : '';
+            document.getElementById('f_drw_assigned_to').value = r.assigned_to || '';
+            document.getElementById('f_drw_warranty_claim').checked = parseInt(r.is_warranty_claim || 0, 10) === 1;
+            document.getElementById('f_drw_vendor_id').value = r.vendor_id ? String(r.vendor_id) : '';
+            vInp.value = r.vendor_ref_name || r.external_vendor || '';
+
+            rlCurrentPartsCost = parseFloat(r.actual_parts_cost || '0') || 0;
+            document.getElementById('f_drw_wh_parts_ro').value = rlCurrentPartsCost.toFixed(2);
+            document.getElementById('f_drw_est_cost').value = r.estimated_cost != null ? r.estimated_cost : '';
+            document.getElementById('f_drw_ext_labor').value = parseFloat(r.external_labor_cost || '0') > 0 ? r.external_labor_cost : '';
+            document.getElementById('f_drw_ext_parts').value = parseFloat(r.external_parts_cost || '0') > 0 ? r.external_parts_cost : '';
+            document.getElementById('f_drw_root_cause').value = r.root_cause || '';
+            document.getElementById('f_drw_notes').value = r.repair_notes || '';
+            document.getElementById('f_drw_attachment').value = '';
+            document.getElementById('f_drw_override_guard').checked = false;
+
+            rlRecalcTcoPreview();
+        });
+}
+
+document.getElementById('f_drw_assigned_user').addEventListener('change', function() {
+    var opt = this.options[this.selectedIndex];
+    document.getElementById('f_drw_assigned_to').value = this.value ? opt.text.replace(/\s*\([^)]*\)$/, '') : '';
 });
 
-// ===== Esc key to close any open modal =====
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        closeFilterModal();
-        closeStatusModal();
+document.getElementById('drwActionForm').addEventListener('submit', function(e) {
+    var extL = parseFloat(document.getElementById('f_drw_ext_labor').value || '0') || 0;
+    var extP = parseFloat(document.getElementById('f_drw_ext_parts').value || '0') || 0;
+    var isClaim = document.getElementById('f_drw_warranty_claim').checked;
+    var isOver  = document.getElementById('f_drw_override_guard').checked;
+    if (isClaim && (extL + extP) > 0 && !isOver) {
+        e.preventDefault();
+        window.pmAlert('ใบงานนี้เป็นการเคลมในระยะรับประกัน/สัญญา MA หากมีค่าซ่อมส่วนเกินนอกประกัน กรุณาติ๊กยืนยันการเบิกจ่ายนอกประกัน หรือปลดติ๊กเคลมประกันออกก่อนบันทึก', 'warning');
+        return;
     }
+    var btn = document.getElementById('drwSubmitBtn');
+    document.getElementById('drwSubmitIcon').className = 'fa-solid fa-spinner fa-spin text-xs';
+    document.getElementById('drwSubmitText').textContent = 'กำลังบันทึก...';
+    setTimeout(function() { btn.disabled = true; }, 0);
 });
 </script>
 
