@@ -1,0 +1,671 @@
+/* public/assets/css/tokens.css — Unified Design Token Layer for KNHRE (FL-CLAIM System)
+ *
+ * ธีมหลัก: FL-CLAIM Aqua Gold (harmony — default) + Emerald Gold (data-palette="emerald")
+ * รองรับ Light / Dark Mode (.dark) และคง legacy alias (--surface-0..3, --border-hairline,
+ * --ink-muted, --accent, --accent-2, --status-*) ครบทั้ง :root และ .dark เพื่อให้หน้า
+ * public/pm/* เดิมทำงานได้โดยไม่พังและผ่าน php tools/verify_nav.php 100%
+ */
+
+:root {
+  /* Typography */
+  --font: 'IBM Plex Sans Thai', 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* Tailwind `brand-*` RGB triplets — Aqua Gold (Default: harmony) */
+  --brand-50: 246 250 250;
+  --brand-100: 227 243 242;
+  --brand-200: 168 220 223;
+  --brand-300: 133 206 209;
+  --brand-400: 94 184 189;
+  --brand-500: 43 110 99;
+  --brand-600: 20 98 107;
+  --brand-700: 15 79 87;
+  --brand-800: 11 61 68;
+  --brand-900: 8 41 46;
+  --brand-950: 7 20 23;
+
+  /* Core Surfaces (FL-CLAIM Aqua Gold — Light) */
+  --page: #F6FAFA;
+  --surface: #FFFFFF;
+  --glass: rgba(255, 255, 255, 0.85);
+  --sunken: #EAF3F4;
+
+  /* Borders */
+  --border: #D5E6E8;
+  --card-border: #A8DCDF;
+
+  /* Ink / Typography */
+  --ink-strong: #08292E;
+  --ink: #2C4B52;
+  --ink-subtle: #5D7B82;
+  --heading: #14626B;
+  --focus: #2B6E63;
+
+  /* Primary Brand & Gold Accent */
+  --from: #14626B;
+  --to: #2B6E63;
+  --on-grad: #FFFFFF;
+  --t-brand: #E3F3F2;
+  --k-brand: #135E66;
+  --accent-gold: #9A6D1C;
+  --wordmark-gold: #B8892F;
+  --t-gold: #F6EFE0;
+  --k-gold: #9A6D1C;
+
+  /* Ambient Page Glow */
+  --glow1: rgba(133, 206, 209, 0.34);
+  --glow2: rgba(236, 209, 137, 0.22);
+  --glow3: rgba(143, 163, 207, 0.20);
+
+  /* Hero Banner */
+  --banner:
+    radial-gradient(62% 135% at 96% 8%, rgba(236, 209, 137, 0.56), transparent 58%),
+    radial-gradient(52% 125% at 72% 105%, rgba(143, 163, 207, 0.36), transparent 62%),
+    radial-gradient(55% 120% at 15% 15%, rgba(133, 187, 174, 0.42), transparent 60%),
+    linear-gradient(122deg, #74C3C7 0%, #85CED1 42%, #9EC9D6 74%, #F5EFE0 100%);
+  --banner-ink: #08292E;
+  --banner-glass: rgba(255, 255, 255, 0.68);
+  --banner-glass-hover: rgba(255, 255, 255, 0.86);
+  --banner-glass-border: #A8DCDF;
+  --banner-dot: #166A63;
+  --banner-dot-ring: rgba(22, 106, 99, 0.28);
+
+  /* Semantic Status (FL-CLAIM Harmonized) */
+  --ok-soft-bg: #D9F0EC;
+  --ok-soft-ink: #145A50;
+  --warn-soft-bg: #FBF1D4;
+  --warn-soft-ink: #8C6219;
+  --danger-bg: #8A3F50;
+  --danger-hover: #743342;
+  --danger-soft-bg: #F9ECEF;
+  --danger-soft-ink: #8A3F50;
+  --info-soft-bg: #E3EAF8;
+  --info-soft-ink: #3B4F7A;
+
+  /* Spacing Scale (4px) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* Border Radii */
+  --radius-sm: 8px;
+  --radius-btn: 12px;
+  --radius-tile: 13px;
+  --radius-card: 18px;
+  --radius-md: var(--radius-btn);
+  --radius-lg: var(--radius-card);
+
+  /* Elevation / Shadows */
+  --brand-shadow: 0 8px 20px -12px rgba(20, 98, 107, 0.25);
+  --shadow-card: 0 2px 6px rgba(8, 41, 46, 0.04);
+  --shadow-hover: 0 10px 22px -12px rgba(8, 41, 46, 0.14);
+  --shadow-tile: 0 4px 10px -4px rgba(8, 41, 46, 0.12);
+  --elev-1: var(--shadow-card);
+  --elev-2: var(--shadow-hover);
+
+  /* Motion */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+
+  /* Legacy KNHRE Token Aliases (for public/pm/* compatibility) */
+  --surface-0: var(--page);
+  --surface-1: var(--surface);
+  --surface-2: var(--sunken);
+  --surface-3: var(--border);
+  --border-hairline: var(--border);
+  --ink-muted: var(--ink-subtle);
+  --accent: var(--from);
+  --accent-2: var(--to);
+  --accent-fg: var(--on-grad);
+  --status-ok: var(--ok-soft-ink);
+  --status-ok-bg: var(--ok-soft-bg);
+  --status-warn: var(--warn-soft-ink);
+  --status-warn-bg: var(--warn-soft-bg);
+  --status-danger: var(--danger-soft-ink);
+  --status-danger-bg: var(--danger-soft-bg);
+  --status-info: var(--info-soft-ink);
+  --status-info-bg: var(--info-soft-bg);
+  --status-neutral: var(--ink-subtle);
+  --status-neutral-bg: var(--sunken);
+  --status-issued: var(--k-brand);
+  --status-issued-bg: var(--t-brand);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Core Surfaces (FL-CLAIM Aqua Gold — Dark) */
+  --page: #071417;
+  --surface: #0E2227;
+  --glass: rgba(7, 20, 23, 0.86);
+  --sunken: #153036;
+
+  /* Borders */
+  --border: #21464F;
+  --card-border: rgba(133, 206, 209, 0.34);
+
+  /* Ink / Typography */
+  --ink-strong: #F2FAFA;
+  --ink: #C0DADB;
+  --ink-subtle: #82A7AB;
+  --heading: #85CED1;
+  --focus: #85CED1;
+
+  /* Primary Brand & Gold Accent */
+  --from: #7EC4C8;
+  --to: #88BBAE;
+  --on-grad: #062125;
+  --t-brand: rgba(133, 206, 209, 0.16);
+  --k-brand: #85CED1;
+  --accent-gold: #E8CF8F;
+  --wordmark-gold: #E8CF8F;
+  --t-gold: rgba(232, 207, 143, 0.14);
+  --k-gold: #E8CF8F;
+
+  /* Ambient Page Glow */
+  --glow1: rgba(133, 206, 209, 0.16);
+  --glow2: rgba(232, 207, 143, 0.10);
+  --glow3: rgba(143, 163, 207, 0.12);
+
+  /* Hero Banner */
+  --banner:
+    radial-gradient(62% 130% at 96% 8%, rgba(232, 207, 143, 0.24), transparent 56%),
+    radial-gradient(50% 120% at 70% 115%, rgba(143, 163, 207, 0.22), transparent 60%),
+    linear-gradient(122deg, #0B2D34 0%, #144950 52%, #224159 100%);
+  --banner-ink: #F4FBFB;
+  --banner-glass: rgba(7, 22, 26, 0.56);
+  --banner-glass-hover: rgba(7, 22, 26, 0.72);
+  --banner-glass-border: rgba(133, 206, 209, 0.34);
+  --banner-dot: #85BBAE;
+  --banner-dot-ring: rgba(133, 187, 174, 0.36);
+
+  /* Semantic Status (Dark) */
+  --ok-soft-bg: rgba(133, 187, 174, 0.18);
+  --ok-soft-ink: #9ED6C8;
+  --warn-soft-bg: rgba(236, 209, 137, 0.18);
+  --warn-soft-ink: #ECD189;
+  --danger-bg: #A45365;
+  --danger-hover: #B56275;
+  --danger-soft-bg: rgba(209, 138, 151, 0.20);
+  --danger-soft-ink: #F2B3BE;
+  --info-soft-bg: rgba(143, 163, 207, 0.20);
+  --info-soft-ink: #B7C7EA;
+
+  /* Elevation / Shadows (Dark) */
+  --brand-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.65);
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-hover: 0 12px 24px -12px rgba(0, 0, 0, 0.75);
+  --shadow-tile: 0 4px 10px -4px rgba(0, 0, 0, 0.50);
+  --elev-1: var(--shadow-card);
+  --elev-2: var(--shadow-hover);
+
+  /* Legacy KNHRE Token Aliases (Dark) */
+  --surface-0: var(--page);
+  --surface-1: var(--surface);
+  --surface-2: var(--sunken);
+  --surface-3: var(--border);
+  --border-hairline: var(--border);
+  --ink-muted: var(--ink-subtle);
+  --accent: var(--from);
+  --accent-2: var(--to);
+  --accent-fg: var(--on-grad);
+  --status-ok: var(--ok-soft-ink);
+  --status-ok-bg: var(--ok-soft-bg);
+  --status-warn: var(--warn-soft-ink);
+  --status-warn-bg: var(--warn-soft-bg);
+  --status-danger: var(--danger-soft-ink);
+  --status-danger-bg: var(--danger-soft-bg);
+  --status-info: var(--info-soft-ink);
+  --status-info-bg: var(--info-soft-bg);
+  --status-neutral: var(--ink-subtle);
+  --status-neutral-bg: var(--sunken);
+  --status-issued: var(--k-brand);
+  --status-issued-bg: var(--t-brand);
+}
+
+/* =========================================================
+   SECONDARY PALETTE: EMERALD GOLD (html[data-palette="emerald"])
+   ========================================================= */
+html[data-palette="emerald"] {
+  --brand-50: 236 253 245;
+  --brand-100: 209 250 229;
+  --brand-200: 167 243 208;
+  --brand-300: 110 231 183;
+  --brand-400: 52 211 153;
+  --brand-500: 16 185 129;
+  --brand-600: 5 150 105;
+  --brand-700: 4 120 87;
+  --brand-800: 6 95 70;
+  --brand-900: 6 78 59;
+  --brand-950: 2 44 34;
+
+  --page: #F5F9F5;
+  --surface: #FFFFFF;
+  --glass: rgba(255, 255, 255, 0.78);
+  --sunken: #ECF4EE;
+  --border: #DFEAE2;
+  --card-border: #CFE2D6;
+
+  --ink-strong: #0F2A22;
+  --ink: #3B5249;
+  --ink-subtle: #5B7268;
+  --heading: #065F46;
+  --focus: #059669;
+
+  --from: #047857;
+  --to: #22C55E;
+  --on-grad: #FFFFFF;
+  --t-brand: #DCFCE7;
+  --k-brand: #047857;
+  --accent-gold: #B8892F;
+  --wordmark-gold: #047857;
+  --t-gold: #FDF3D7;
+  --k-gold: #A16207;
+
+  --glow1: rgba(4, 120, 87, 0.13);
+  --glow2: rgba(201, 165, 74, 0.16);
+  --glow3: rgba(34, 197, 94, 0.10);
+
+  --banner:
+    radial-gradient(70% 140% at 100% 0%, rgba(236, 209, 137, 0.55), transparent 55%),
+    radial-gradient(50% 110% at 0% 0%, rgba(30, 58, 110, 0.40), transparent 65%),
+    linear-gradient(120deg, #064E3B 0%, #047857 45%, #059669 75%, #16A34A 100%);
+  --banner-ink: #FFFFFF;
+  --banner-glass: rgba(255, 255, 255, 0.16);
+  --banner-glass-hover: rgba(255, 255, 255, 0.26);
+  --banner-glass-border: rgba(255, 255, 255, 0.28);
+  --banner-dot: #6EE7B7;
+  --banner-dot-ring: rgba(110, 231, 183, 0.30);
+
+  --ok-soft-bg: #D1FAE5;
+  --ok-soft-ink: #047857;
+  --warn-soft-bg: #FEF3C7;
+  --warn-soft-ink: #B45309;
+  --danger-bg: #E11D48;
+  --danger-hover: #BE123C;
+  --danger-soft-bg: #FFE4E6;
+  --danger-soft-ink: #BE123C;
+  --info-soft-bg: #DBEAFE;
+  --info-soft-ink: #1D4ED8;
+
+  --brand-shadow: 0 10px 24px -10px rgba(4, 120, 87, 0.45);
+  --shadow-card: 0 6px 20px -12px rgba(15, 42, 34, 0.16);
+  --shadow-hover: 0 18px 34px -18px rgba(15, 42, 34, 0.26);
+}
+
+html.dark[data-palette="emerald"] {
+  --page: #04100B;
+  --surface: #0A1D15;
+  --glass: rgba(4, 16, 11, 0.80);
+  --sunken: #11291F;
+  --border: #1A3A2C;
+  --card-border: #1F4736;
+
+  --ink-strong: #F1F7EF;
+  --ink: #BED0C5;
+  --ink-subtle: #7D9488;
+  --heading: #E6C56F;
+  --focus: #6EE7B7;
+
+  --from: #10B981;
+  --to: #34D399;
+  --on-grad: #04100B;
+  --t-brand: rgba(16, 185, 129, 0.16);
+  --k-brand: #6EE7B7;
+  --accent-gold: #E6C56F;
+  --wordmark-gold: #E6C56F;
+  --t-gold: rgba(230, 197, 111, 0.16);
+  --k-gold: #ECD189;
+
+  --glow1: rgba(4, 120, 87, 0.22);
+  --glow2: rgba(201, 165, 74, 0.10);
+  --glow3: rgba(16, 185, 129, 0.10);
+
+  --banner:
+    radial-gradient(70% 130% at 100% 0%, rgba(230, 197, 111, 0.28), transparent 55%),
+    linear-gradient(120deg, #022C22 0%, #064E3B 55%, #047857 100%);
+  --banner-ink: #F1F7EF;
+  --banner-glass: rgba(4, 16, 11, 0.45);
+  --banner-glass-hover: rgba(4, 16, 11, 0.65);
+  --banner-glass-border: rgba(110, 231, 183, 0.28);
+
+  --ok-soft-bg: rgba(16, 185, 129, 0.16);
+  --ok-soft-ink: #6EE7B7;
+  --warn-soft-bg: rgba(245, 158, 11, 0.16);
+  --warn-soft-ink: #FCD34D;
+  --danger-bg: #E11D48;
+  --danger-hover: #F43F5E;
+  --danger-soft-bg: rgba(244, 63, 94, 0.16);
+  --danger-soft-ink: #FDA4AF;
+  --info-soft-bg: rgba(59, 130, 246, 0.16);
+  --info-soft-ink: #93C5FD;
+}
+
+/* =========================================================
+   PALETTE: OCEAN BLUE (html[data-palette="ocean"])
+   ========================================================= */
+html[data-palette="ocean"] {
+  --brand-50: 240 249 255;
+  --brand-100: 224 242 254;
+  --brand-200: 186 230 253;
+  --brand-300: 125 211 252;
+  --brand-400: 56 189 248;
+  --brand-500: 14 165 233;
+  --brand-600: 2 132 199;
+  --brand-700: 3 105 161;
+  --brand-800: 7 89 133;
+  --brand-900: 12 74 110;
+  --brand-950: 8 47 73;
+
+  --page: #F4F9FC;
+  --surface: #FFFFFF;
+  --glass: rgba(255, 255, 255, 0.84);
+  --sunken: #E9F3FA;
+  --border: #D4E6F2;
+  --card-border: #B3D6EC;
+
+  --ink-strong: #0B253B;
+  --ink: #2C4A63;
+  --ink-subtle: #5B7890;
+  --heading: #0C4A6E;
+  --focus: #0284C7;
+
+  --from: #0C4A6E;
+  --to: #0284C7;
+  --on-grad: #FFFFFF;
+  --t-brand: #E0F2FE;
+  --k-brand: #0369A1;
+  --accent-gold: #0284C7;
+  --wordmark-gold: #0369A1;
+  --t-gold: #E0F2FE;
+  --k-gold: #0369A1;
+
+  --glow1: rgba(14, 165, 233, 0.22);
+  --glow2: rgba(56, 189, 248, 0.16);
+  --glow3: rgba(12, 74, 110, 0.12);
+
+  --banner:
+    radial-gradient(65% 135% at 96% 8%, rgba(125, 211, 252, 0.45), transparent 58%),
+    radial-gradient(50% 120% at 10% 10%, rgba(14, 165, 233, 0.30), transparent 60%),
+    linear-gradient(122deg, #082F49 0%, #0C4A6E 48%, #0369A1 100%);
+  --banner-ink: #FFFFFF;
+  --banner-glass: rgba(255, 255, 255, 0.16);
+  --banner-glass-hover: rgba(255, 255, 255, 0.26);
+  --banner-glass-border: rgba(255, 255, 255, 0.28);
+  --banner-dot: #7DD3FC;
+  --banner-dot-ring: rgba(125, 211, 252, 0.30);
+
+  --brand-shadow: 0 10px 24px -10px rgba(3, 105, 161, 0.40);
+  --shadow-card: 0 4px 14px -8px rgba(11, 37, 59, 0.12);
+  --shadow-hover: 0 14px 28px -14px rgba(11, 37, 59, 0.22);
+}
+
+html.dark[data-palette="ocean"] {
+  --page: #06131E;
+  --surface: #0C1E2E;
+  --glass: rgba(6, 19, 30, 0.82);
+  --sunken: #12293D;
+  --border: #1D3B54;
+  --card-border: #254A68;
+
+  --ink-strong: #F0F7FC;
+  --ink: #BDD3E4;
+  --ink-subtle: #7B99B2;
+  --heading: #7DD3FC;
+  --focus: #38BDF8;
+
+  --from: #0EA5E9;
+  --to: #38BDF8;
+  --on-grad: #06131E;
+  --t-brand: rgba(14, 165, 233, 0.18);
+  --k-brand: #7DD3FC;
+  --accent-gold: #38BDF8;
+  --wordmark-gold: #7DD3FC;
+  --t-gold: rgba(56, 189, 248, 0.16);
+  --k-gold: #7DD3FC;
+
+  --glow1: rgba(14, 165, 233, 0.20);
+  --glow2: rgba(56, 189, 248, 0.12);
+  --glow3: rgba(3, 105, 161, 0.14);
+
+  --banner:
+    radial-gradient(70% 130% at 100% 0%, rgba(56, 189, 248, 0.28), transparent 55%),
+    linear-gradient(120deg, #082F49 0%, #0C4A6E 55%, #0369A1 100%);
+  --banner-ink: #F0F7FC;
+  --banner-glass: rgba(6, 19, 30, 0.45);
+  --banner-glass-hover: rgba(6, 19, 30, 0.65);
+  --banner-glass-border: rgba(125, 211, 252, 0.28);
+}
+
+/* =========================================================
+   PALETTE: SLATE INDIGO (html[data-palette="slate"])
+   ========================================================= */
+html[data-palette="slate"] {
+  --brand-50: 248 250 252;
+  --brand-100: 241 245 249;
+  --brand-200: 226 232 240;
+  --brand-300: 203 213 225;
+  --brand-400: 148 163 184;
+  --brand-500: 99 102 241;
+  --brand-600: 79 70 229;
+  --brand-700: 51 65 85;
+  --brand-800: 30 41 59;
+  --brand-900: 15 23 42;
+  --brand-950: 2 6 23;
+
+  --page: #F6F7FB;
+  --surface: #FFFFFF;
+  --glass: rgba(255, 255, 255, 0.85);
+  --sunken: #EEF1F7;
+  --border: #DCE2EE;
+  --card-border: #C7D1E4;
+
+  --ink-strong: #0F172A;
+  --ink: #334155;
+  --ink-subtle: #64748B;
+  --heading: #1E293B;
+  --focus: #4F46E5;
+
+  --from: #1E293B;
+  --to: #4F46E5;
+  --on-grad: #FFFFFF;
+  --t-brand: #EEF2FF;
+  --k-brand: #4338CA;
+  --accent-gold: #6366F1;
+  --wordmark-gold: #4F46E5;
+  --t-gold: #EEF2FF;
+  --k-gold: #4338CA;
+
+  --glow1: rgba(99, 102, 241, 0.16);
+  --glow2: rgba(148, 163, 184, 0.18);
+  --glow3: rgba(79, 70, 229, 0.10);
+
+  --banner:
+    radial-gradient(65% 135% at 96% 8%, rgba(129, 140, 248, 0.42), transparent 58%),
+    radial-gradient(50% 120% at 10% 10%, rgba(99, 102, 241, 0.25), transparent 60%),
+    linear-gradient(122deg, #0F172A 0%, #1E293B 50%, #3730A3 100%);
+  --banner-ink: #FFFFFF;
+  --banner-glass: rgba(255, 255, 255, 0.15);
+  --banner-glass-hover: rgba(255, 255, 255, 0.25);
+  --banner-glass-border: rgba(255, 255, 255, 0.26);
+  --banner-dot: #A5B4FC;
+  --banner-dot-ring: rgba(165, 180, 252, 0.30);
+
+  --brand-shadow: 0 10px 24px -10px rgba(30, 41, 59, 0.38);
+  --shadow-card: 0 4px 14px -8px rgba(15, 23, 42, 0.12);
+  --shadow-hover: 0 14px 28px -14px rgba(15, 23, 42, 0.22);
+}
+
+html.dark[data-palette="slate"] {
+  --page: #0B1120;
+  --surface: #111827;
+  --glass: rgba(11, 17, 32, 0.82);
+  --sunken: #1B2436;
+  --border: #263248;
+  --card-border: #334155;
+
+  --ink-strong: #F8FAFC;
+  --ink: #CBD5E1;
+  --ink-subtle: #94A3B8;
+  --heading: #A5B4FC;
+  --focus: #818CF8;
+
+  --from: #6366F1;
+  --to: #818CF8;
+  --on-grad: #0B1120;
+  --t-brand: rgba(99, 102, 241, 0.18);
+  --k-brand: #A5B4FC;
+  --accent-gold: #818CF8;
+  --wordmark-gold: #A5B4FC;
+  --t-gold: rgba(129, 140, 248, 0.16);
+  --k-gold: #A5B4FC;
+
+  --glow1: rgba(99, 102, 241, 0.20);
+  --glow2: rgba(51, 65, 85, 0.22);
+  --glow3: rgba(129, 140, 248, 0.12);
+
+  --banner:
+    radial-gradient(70% 130% at 100% 0%, rgba(129, 140, 248, 0.28), transparent 55%),
+    linear-gradient(120deg, #0F172A 0%, #1E293B 55%, #312E81 100%);
+  --banner-ink: #F8FAFC;
+  --banner-glass: rgba(11, 17, 32, 0.45);
+  --banner-glass-hover: rgba(11, 17, 32, 0.65);
+  --banner-glass-border: rgba(165, 180, 252, 0.28);
+}
+
+/* =========================================================
+   PALETTE: ROYAL VIOLET (html[data-palette="royal"])
+   ========================================================= */
+html[data-palette="royal"] {
+  --brand-50: 250 245 255;
+  --brand-100: 243 232 255;
+  --brand-200: 233 213 255;
+  --brand-300: 216 180 254;
+  --brand-400: 192 132 252;
+  --brand-500: 168 85 247;
+  --brand-600: 147 51 234;
+  --brand-700: 126 34 206;
+  --brand-800: 107 33 168;
+  --brand-900: 88 28 135;
+  --brand-950: 59 7 100;
+
+  --page: #FAF7FC;
+  --surface: #FFFFFF;
+  --glass: rgba(255, 255, 255, 0.85);
+  --sunken: #F3ECFA;
+  --border: #E5D7F2;
+  --card-border: #D4BBE9;
+
+  --ink-strong: #231136;
+  --ink: #47325E;
+  --ink-subtle: #735E8A;
+  --heading: #581C87;
+  --focus: #9333EA;
+
+  --from: #581C87;
+  --to: #9333EA;
+  --on-grad: #FFFFFF;
+  --t-brand: #F3E8FF;
+  --k-brand: #7E22CE;
+  --accent-gold: #A855F7;
+  --wordmark-gold: #7E22CE;
+  --t-gold: #F3E8FF;
+  --k-gold: #7E22CE;
+
+  --glow1: rgba(168, 85, 247, 0.20);
+  --glow2: rgba(216, 180, 254, 0.22);
+  --glow3: rgba(126, 34, 206, 0.12);
+
+  --banner:
+    radial-gradient(65% 135% at 96% 8%, rgba(216, 180, 254, 0.45), transparent 58%),
+    radial-gradient(50% 120% at 10% 10%, rgba(168, 85, 247, 0.28), transparent 60%),
+    linear-gradient(122deg, #3B0764 0%, #581C87 48%, #7E22CE 100%);
+  --banner-ink: #FFFFFF;
+  --banner-glass: rgba(255, 255, 255, 0.16);
+  --banner-glass-hover: rgba(255, 255, 255, 0.26);
+  --banner-glass-border: rgba(255, 255, 255, 0.28);
+  --banner-dot: #D8B4FE;
+  --banner-dot-ring: rgba(216, 180, 254, 0.30);
+
+  --brand-shadow: 0 10px 24px -10px rgba(107, 33, 168, 0.40);
+  --shadow-card: 0 4px 14px -8px rgba(35, 17, 54, 0.12);
+  --shadow-hover: 0 14px 28px -14px rgba(35, 17, 54, 0.22);
+}
+
+html.dark[data-palette="royal"] {
+  --page: #11081C;
+  --surface: #1A0F29;
+  --glass: rgba(17, 8, 28, 0.82);
+  --sunken: #241638;
+  --border: #362252;
+  --card-border: #462D68;
+
+  --ink-strong: #FAF5FF;
+  --ink: #D8C7EB;
+  --ink-subtle: #9E86B8;
+  --heading: #D8B4FE;
+  --focus: #C084FC;
+
+  --from: #A855F7;
+  --to: #C084FC;
+  --on-grad: #11081C;
+  --t-brand: rgba(168, 85, 247, 0.18);
+  --k-brand: #D8B4FE;
+  --accent-gold: #C084FC;
+  --wordmark-gold: #D8B4FE;
+  --t-gold: rgba(192, 132, 252, 0.16);
+  --k-gold: #D8B4FE;
+
+  --glow1: rgba(168, 85, 247, 0.22);
+  --glow2: rgba(126, 34, 206, 0.16);
+  --glow3: rgba(192, 132, 252, 0.12);
+
+  --banner:
+    radial-gradient(70% 130% at 100% 0%, rgba(192, 132, 252, 0.28), transparent 55%),
+    linear-gradient(120deg, #2E1065 0%, #4C1D95 55%, #6B21A8 100%);
+  --banner-ink: #FAF5FF;
+  --banner-glass: rgba(17, 8, 28, 0.45);
+  --banner-glass-hover: rgba(17, 8, 28, 0.65);
+  --banner-glass-border: rgba(216, 180, 254, 0.28);
+}
+
+/* =========================================================
+   UTILITY HELPERS
+   ========================================================= */
+
+/* ตัวเลขความกว้างเท่ากัน (tabular-nums) — ไม่บังคับชิดขวาเพื่อไม่ให้ KPI/meta card แตก */
+.pm-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ตัวเลขชิดขวาสำหรับคอลัมน์ตาราง */
+.pm-num-r {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* เนื้อความภาษาไทย: เว้นระยะบรรทัดให้สระบน-ล่างอ่านสบาย */
+.pm-th {
+  line-height: 1.7;
+}
+
+/* หัวคอลัมน์ / ป้ายกำกับเล็ก */
+.pm-label {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-subtle);
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

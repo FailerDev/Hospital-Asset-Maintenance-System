@@ -1,0 +1,89 @@
+# =============================================================================
+# public/.htaccess — KNHRE webroot
+# Compatible: Apache 2.4 (mod_php หรือ PHP-FPM)
+# =============================================================================
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # บังคับ HTTPS — uncomment เมื่อใช้ SSL
+    #RewriteCond %{HTTPS} !=on
+    #RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # URL สวย: ตัด .php ออกจาก URL ที่ user เปิดมาตรงๆ (301 redirect เฉพาะ GET เพื่อไม่ทำลาย POST body)
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+([^?\s]+?)\.php(\?[^\s]*)?\s [NC]
+    RewriteRule ^ /%1?%{QUERY_STRING} [R=301,L,NE]
+
+    # ภายใน: ถ้า request ไม่มี extension และไฟล์ .php มีอยู่จริง → rewrite
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} !\.[a-zA-Z0-9]+$
+    RewriteRule ^(.+)$ $1.php [L]
+</IfModule>
+
+# ป้องกันไฟล์สำคัญที่อาจหลุดมา
+<FilesMatch "\.(env|env\.example|gitignore|md|sql|log|bak|swp|dist|ini)$">
+    Require all denied
+</FilesMatch>
+<Files ".htaccess">
+    Require all denied
+</Files>
+
+# ไฟล์ index ประจำโฟลเดอร์
+#
+# จำเป็นต้องประกาศที่นี่ เพราะ .htaccess ที่ root ตั้ง "DirectoryIndex public/index.php"
+# ไว้สำหรับให้เปิด URL ของโปรเจกต์ตรง ๆ แล้วเข้า public/ ได้ แต่ค่านั้นถูกสืบทอด
+# ลงมาทุกโฟลเดอร์ย่อยด้วย ผลคือการขอ public/pm/ ทำให้ Apache ไปหา
+# public/pm/public/index.php ซึ่งไม่มีอยู่ แล้วตกไปเจอ Options -Indexes จึงตอบ 403
+# การประกาศทับตรงนี้ทำให้ public/ และทุกโฟลเดอร์ใต้มันหา index.php ของตัวเองถูกต้อง
+DirectoryIndex index.php
+
+# ปิด directory listing
+Options -Indexes
+
+# Compression
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/plain text/html text/xml text/css application/javascript application/json
+</IfModule>
+
+# Browser cache
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+</IfModule>
+
+# Security headers
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+    Header set Permissions-Policy "geolocation=(), camera=(self), microphone=(), payment=()"
+    Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+    # HSTS — เปิดเมื่อ SSL พร้อม
+    #Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+</IfModule>
+
+# PHP runtime — ใช้ได้กับ mod_php (XAMPP) เท่านั้น
+# Linux PHP-FPM อ่านจาก .user.ini แทน
+<IfModule mod_php.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value upload_max_filesize 20M
+    php_value post_max_size 25M
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value upload_max_filesize 20M
+    php_value post_max_size 25M
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value upload_max_filesize 20M
+    php_value post_max_size 25M
+</IfModule>

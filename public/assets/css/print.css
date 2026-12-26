@@ -1,0 +1,112 @@
+/* public/assets/css/print.css — Shared Print Stylesheet for KNHRE
+ * ใช้ร่วมกันใน print.php, repair_print.php, repair_print_external.php, asset_qr.php, pm/document/print.php
+ */
+
+/* Screen preview toolbar */
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  background: var(--glass, rgba(255, 255, 255, 0.92));
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border, #D5E6E8);
+  font-family: 'IBM Plex Sans Thai', 'Sarabun', system-ui, sans-serif;
+}
+
+/* A4 sheet preview on screen */
+.print-page {
+  width: 210mm;
+  max-width: calc(100% - 24px);
+  margin: 20px auto 32px;
+  padding: 16mm 18mm;
+  background: #FFFFFF;
+  color: #000000;
+  border: 1px solid #D5E6E8;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(8, 41, 46, 0.08);
+  font-family: 'Sarabun', 'IBM Plex Sans Thai', sans-serif;
+  line-height: 1.55;
+}
+
+.print-page table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.print-page th,
+.print-page td {
+  border: 1px solid #334155;
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.print-page th {
+  background: #F1F5F9;
+  font-weight: 700;
+}
+
+.print-avoid-break {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  html.dark,
+  html.dark body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    min-height: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print,
+  .print-toolbar,
+  #scrollBtn,
+  .fl-hdr,
+  .fl-side,
+  .sidebar,
+  #sidebarBackdrop {
+    display: none !important;
+  }
+
+  .fl-shell,
+  .fl-content,
+  .main-content {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-height: auto !important;
+  }
+
+  .print-page {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+}

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ไม่ได้เชื่อมต่อ — H-AMS</title>
+    <link rel="icon" type="image/png" href="assets/img/logo.png">
+    <meta name="theme-color" content="#14626B">
+    <!-- Fully self-contained: an offline page must not depend on any network
+         resource (no CDN, no web font, no icon font), or it renders broken
+         exactly when it is needed. Styles and icons are inlined. -->
+    <script>
+    (function() {
+        try {
+            var saved = localStorage.getItem('knhre-theme');
+            var sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            if (saved === 'dark' || (!saved && sysDark)) {
+                document.documentElement.classList.add('dark');
+            }
+        } catch (e) {}
+    })();
+    </script>
+    <style>
+        :root {
+            --ink: #0F262A; --muted: #4D6A70; --bg: #F6FAFA;
+            --surface: #FFFFFF; --border: #D5E6E8;
+            --from: #14626B; --to: #0D4B54; --on-grad: #FFFFFF;
+            --amber: #A16207; --amber-bg: #FEF3C7;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not(.light) {
+                --ink: #E6F4F5; --muted: #8FAEB3; --bg: #081518;
+                --surface: #0E2227; --border: #1E3A40;
+                --from: #22929E; --to: #14626B; --on-grad: #FFFFFF;
+                --amber: #FCD34D; --amber-bg: rgba(245, 158, 11, 0.16);
+            }
+        }
+        html.dark {
+            color-scheme: dark;
+            --ink: #E6F4F5; --muted: #8FAEB3; --bg: #081518;
+            --surface: #0E2227; --border: #1E3A40;
+            --from: #22929E; --to: #14626B; --on-grad: #FFFFFF;
+            --amber: #FCD34D; --amber-bg: rgba(245, 158, 11, 0.16);
+        }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; }
+        body {
+            font-family: 'IBM Plex Sans Thai', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            background: var(--bg); color: var(--ink);
+            min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            padding: 1rem; -webkit-font-smoothing: antialiased;
+        }
+        .wrap {
+            text-align: center; max-width: 28rem; width: 100%;
+            background: var(--surface); border: 1.5px solid var(--border);
+            border-radius: 1.125rem; padding: 2rem 1.75rem;
+        }
+        .badge {
+            width: 4.5rem; height: 4.5rem; margin: 0 auto 1.25rem; border-radius: 9999px;
+            background: var(--amber-bg); color: var(--amber);
+            display: flex; align-items: center; justify-content: center;
+        }
+        h1 { font-size: 1.375rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+        .lead { margin: 0.625rem 0 0; font-size: 0.875rem; line-height: 1.6; color: var(--muted); }
+        .actions { margin-top: 1.75rem; display: flex; flex-direction: column; gap: 0.5rem; justify-content: center; }
+        @media (min-width: 640px) { .actions { flex-direction: row; } }
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+            padding: 0.625rem 1.25rem; border-radius: 0.75rem; font-size: 0.875rem; font-weight: 600;
+            text-decoration: none; cursor: pointer; border: 1px solid transparent;
+            transition: filter 0.15s, background-color 0.15s, border-color 0.15s;
+        }
+        .btn svg { width: 1rem; height: 1rem; }
+        .btn-primary { background: linear-gradient(125deg, var(--from), var(--to)); color: var(--on-grad); }
+        .btn-primary:hover { filter: brightness(1.06); }
+        .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--border); }
+        .btn-secondary:hover { background: var(--bg); }
+        .status-msg { margin-top: 1rem; font-size: 0.75rem; color: var(--amber); min-height: 1.1rem; }
+        .note { margin-top: 1.5rem; font-size: 0.75rem; color: var(--muted); display: inline-flex; align-items: center; gap: 0.375rem; }
+        .note svg { width: 0.875rem; height: 0.875rem; flex-shrink: 0; }
+        @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <div class="badge" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                <line x1="2" y1="2" x2="22" y2="22"></line>
+            </svg>
+        </div>
+        <h1>ไม่ได้เชื่อมต่ออินเทอร์เน็ต</h1>
+        <p class="lead">ตอนนี้คุณออฟไลน์ — กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่อีกครั้ง</p>
+
+        <div class="actions">
+            <button type="button" id="retryBtn" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                ลองอีกครั้ง
+            </button>
+            <a href="index" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+                กลับหน้าหลัก
+            </a>
+        </div>
+
+        <p id="offlineMsg" class="status-msg" role="status" aria-live="polite"></p>
+
+        <p class="note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+            ระบบจะโหลดหน้าใหม่อัตโนมัติทันทีที่กลับมาเชื่อมต่อเครือข่ายได้
+        </p>
+    </div>
+
+    <script>
+        window.addEventListener('online', () => location.reload());
+        document.getElementById('retryBtn')?.addEventListener('click', () => {
+            if (navigator.onLine) {
+                location.reload();
+            } else {
+                const el = document.getElementById('offlineMsg');
+                if (el) el.textContent = 'ยังไม่พบการเชื่อมต่อเครือข่าย กรุณาตรวจสอบ Wi-Fi หรือสาย LAN';
+            }
+        });
+    </script>
+</body>
+</html>

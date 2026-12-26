@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 96" role="img" aria-label="Provider ID">
+  <defs>
+    <linearGradient id="pid-frame" x1="15%" y1="90%" x2="95%" y2="15%">
+      <stop offset="0%" stop-color="#38b684"/>
+      <stop offset="52%" stop-color="#88c94e"/>
+      <stop offset="100%" stop-color="#d4df47"/>
+    </linearGradient>
+    <linearGradient id="pid-i" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#116648"/>
+      <stop offset="100%" stop-color="#33a869"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Slanted rounded open frame -->
+  <path
+    d="M 124 25 L 162 25 C 170 25 173 30 170 38 L 157 73 C 154.5 79.5 149 83 141.5 83 L 52 83"
+    fill="none"
+    stroke="url(#pid-frame)"
+    stroke-width="4.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Stylized Provider ID node cluster directly above "i" -->
+  <rect x="108.5" y="8" width="11" height="11" rx="2.8" fill="#c7dc43"/>
+  <rect x="97.5" y="18.5" width="11" height="11" rx="2.8" fill="#82c64e"/>
+  <rect x="108.5" y="28.5" width="9.5" height="8" rx="2.2" fill="#4cb768"/>
+
+  <!-- PROVIDER wordmark -->
+  <text
+    x="6"
+    y="64"
+    font-family="'Segoe UI', 'Leelawadee UI', Arial, sans-serif"
+    font-size="18.5"
+    font-weight="600"
+    letter-spacing="0.1"
+    fill="#198253"
+  >PROVIDER</text>
+
+  <!-- Bold "i" stem -->
+  <rect x="109" y="39" width="8" height="26" rx="2" fill="url(#pid-i)"/>
+
+  <!-- Bold "D" -->
+  <path
+    d="M 123 34 L 136 34 C 146 34 152 40 152 49.5 C 152 59 146 65 136 65 L 123 65 Z M 131 40.5 L 131 58.5 L 135.5 58.5 C 141 58.5 144 55.2 144 49.5 C 144 43.8 141 40.5 135.5 40.5 Z"
+    fill="#0e5b44"
+    fill-rule="evenodd"
+  />
+</svg>

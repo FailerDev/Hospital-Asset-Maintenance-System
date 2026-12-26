@@ -1,0 +1,42 @@
+# =============================================================================
+# Root .htaccess — XAMPP local + shared hosting fallback
+#
+# Production (Linux): vhost DocumentRoot ควรชี้ตรง public/ — ไม่ใช้ไฟล์นี้
+# Local/shared hosting: rewrite ทุก request เข้า public/ ให้ URL เดิมยังใช้ได้
+# =============================================================================
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # ปฏิเสธการเข้าถึง .env และ directory ที่อยู่นอก webroot
+    RewriteRule ^\.env(\.example)?$ - [F,L]
+    RewriteRule ^(src|DB|logs|tools|vendor|node_modules|storage)(/|$) - [F,L]
+    RewriteRule ^H-AMS\.jpg$ - [F,L,NC]
+
+    # ส่งทุก request ที่ไม่ใช่ไฟล์/โฟลเดอร์จริง — เข้า public/
+    RewriteCond %{REQUEST_URI} !/public/
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+DirectoryIndex public/index.php
+
+<Files ".env">
+    Require all denied
+</Files>
+<Files ".env.example">
+    Require all denied
+</Files>
+<Files ".htaccess">
+    Require all denied
+</Files>
+<Files ".gitignore">
+    Require all denied
+</Files>
+<FilesMatch "\.(md|sql|log|bak|swp|dist|ini)$">
+    Require all denied
+</FilesMatch>
+<Files "H-AMS.jpg">
+    Require all denied
+</Files>

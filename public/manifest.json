@@ -1,0 +1,46 @@
+{
+    "name": "KNHRE H-AMS (Hospital Asset & Maintenance System)",
+    "short_name": "KNHRE",
+    "description": "ระบบบริหารครุภัณฑ์และแจ้งซ่อมสำหรับโรงพยาบาล",
+    "lang": "th",
+    "start_url": "index",
+    "scope": "./",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#F6FAFA",
+    "theme_color": "#14626B",
+    "icons": [
+        {
+            "src": "assets/img/logo.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "assets/img/logo.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "แจ้งซ่อม",
+            "short_name": "แจ้งซ่อม",
+            "url": "repair",
+            "icons": [{ "src": "assets/img/logo.png", "sizes": "192x192" }]
+        },
+        {
+            "name": "ค้นหาครุภัณฑ์",
+            "short_name": "ค้นหา",
+            "url": "scan",
+            "icons": [{ "src": "assets/img/logo.png", "sizes": "192x192" }]
+        },
+        {
+            "name": "รายการของฉัน",
+            "short_name": "ของฉัน",
+            "url": "my_repairs",
+            "icons": [{ "src": "assets/img/logo.png", "sizes": "192x192" }]
+        }
+    ]
+}
