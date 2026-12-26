@@ -1732,4 +1732,27 @@ function renderFlash(string $type, string $msg): string {
         . '<span>' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</span>'
         . '</div>';
 }
+
+/**
+ * เวอร์ชันของระบบ (Calendar Build YYYYMMDD-N เช่น 20261226-1) อ่านจากไฟล์ VERSION ที่ราก project
+ * อ่านไฟล์ครั้งเดียวต่อ request (static cache) หากไม่พบหรือรูปแบบไม่ถูกต้องจะคืนค่า fallback
+ */
+if (!function_exists('appVersion')) {
+    function appVersion(): string
+    {
+        static $cached = null;
+        if ($cached !== null) {
+            return $cached;
+        }
+        $cached = '20261226-1';
+        $file = __DIR__ . '/../VERSION';
+        if (is_file($file) && is_readable($file)) {
+            $raw = trim((string)@file_get_contents($file));
+            if (preg_match('/^\d{8}-\d+$/', $raw)) {
+                $cached = $raw;
+            }
+        }
+        return $cached;
+    }
+}
 ?>

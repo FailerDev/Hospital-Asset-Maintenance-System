@@ -131,6 +131,9 @@ if (!function_exists('authLayoutEnd')) {
                 <?php echo $footerHtml; ?>
             </div>
             <?php endif; ?>
+            <div class="mt-3 text-center text-[11px] fl-t-sub" style="opacity: .75;">
+                v<?php echo htmlspecialchars(function_exists('appVersion') ? appVersion() : '', ENT_QUOTES, 'UTF-8'); ?>
+            </div>
         </div>
     </main>
 

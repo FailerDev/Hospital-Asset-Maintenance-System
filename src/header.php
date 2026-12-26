@@ -598,6 +598,10 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
                 <button id="pwaInstallBtn" type="button" style="display:none" class="cc-btn cc-btn-ghost cc-btn-sm w-full mt-2 fl-side-text">
                     <i class="fa-solid fa-download"></i>ติดตั้งแอป
                 </button>
+                <p class="fl-side-text mt-2 text-center text-[11px] fl-t-sub" title="เวอร์ชันของระบบ" style="opacity: .75;">
+                    <i class="fa-solid fa-code-branch" aria-hidden="true"></i>
+                    v<?php echo htmlspecialchars(appVersion(), ENT_QUOTES, 'UTF-8'); ?>
+                </p>
             </div>
         </aside>
 

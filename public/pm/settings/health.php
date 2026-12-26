@@ -134,6 +134,11 @@ include __DIR__ . '/../../../src/header.php';
         <div>
             <h2 class="text-xl font-semibold fl-t-strong tracking-tight">สุขภาพระบบ</h2>
             <p class="text-sm fl-t-sub mt-0.5">ติดตามการเติบโตของข้อมูลและประสิทธิภาพฐานข้อมูลเทียบกับเกณฑ์เฝ้าระวังของระบบ</p>
+            <p class="text-xs fl-t-sub mt-1">
+                <i class="fa-solid fa-code-branch" aria-hidden="true"></i>
+                เวอร์ชันระบบ (Application Version): <strong class="pm-num">v<?php echo htmlspecialchars(appVersion(), ENT_QUOTES, 'UTF-8'); ?></strong>
+                &middot; PHP <?php echo htmlspecialchars(PHP_VERSION, ENT_QUOTES, 'UTF-8'); ?>
+            </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <form method="POST" id="hzCaptureForm">
