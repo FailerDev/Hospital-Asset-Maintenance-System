@@ -777,6 +777,151 @@ include __DIR__ . '/../src/header.php';
     opacity: 0.38;
     pointer-events: none;
 }
+
+/* Symmetrical 12-Category Mini-Card Grid with Faint Watermark Icons */
+.al-cat-sec-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+.al-cat-reset-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--fl-accent) 36%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-accent) 10%, var(--fl-surface));
+    color: var(--heading, var(--fl-text));
+    font-size: 11.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.al-cat-reset-pill:hover {
+    background: color-mix(in srgb, var(--fl-accent) 18%, var(--fl-surface));
+    border-color: var(--fl-accent);
+}
+.al-cat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+@media (min-width: 640px) {
+    .al-cat-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@media (min-width: 900px) {
+    .al-cat-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+@media (min-width: 1280px) {
+    .al-cat-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+.al-cat-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 68px;
+    padding: 11px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text);
+    text-decoration: none;
+    box-shadow: var(--shadow-card);
+    transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+.al-cat-card:hover {
+    border-color: color-mix(in srgb, var(--fl-accent) 48%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-sunken) 36%, var(--fl-surface));
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-hover);
+}
+.al-cat-card.is-active {
+    border-color: var(--fl-accent);
+    background:
+        radial-gradient(120% 120% at 95% 100%, color-mix(in srgb, var(--fl-accent) 22%, transparent) 0%, transparent 76%),
+        linear-gradient(145deg, var(--fl-surface) 18%, color-mix(in srgb, var(--t-brand) 75%, var(--fl-surface)) 100%);
+    box-shadow: 0 8px 18px -12px color-mix(in srgb, var(--fl-accent) 50%, transparent);
+}
+.dark .al-cat-card.is-active {
+    border-color: var(--fl-accent);
+    background:
+        radial-gradient(120% 120% at 95% 100%, color-mix(in srgb, var(--fl-accent) 36%, transparent) 0%, transparent 78%),
+        linear-gradient(145deg, var(--fl-surface) 14%, color-mix(in srgb, var(--fl-accent) 22%, var(--fl-surface)) 100%);
+}
+.al-cat-wm {
+    position: absolute;
+    right: -6px;
+    bottom: -10px;
+    font-size: 46px;
+    line-height: 1;
+    opacity: 0.075;
+    color: var(--fl-text);
+    pointer-events: none;
+    transition: transform 0.22s ease, opacity 0.22s ease, color 0.22s ease;
+}
+.al-cat-card:hover .al-cat-wm {
+    opacity: 0.13;
+    transform: scale(1.06) rotate(-4deg);
+    color: var(--fl-accent);
+}
+.al-cat-card.is-active .al-cat-wm {
+    opacity: 0.18;
+    color: var(--fl-accent);
+}
+.al-cat-fg {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+}
+.al-cat-name {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--fl-text-body);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.al-cat-card.is-active .al-cat-name {
+    color: var(--fl-text);
+    font-weight: 700;
+}
+.al-cat-count-row {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+}
+.al-cat-num {
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--fl-text);
+}
+.al-cat-card.is-active .al-cat-num {
+    color: var(--heading, var(--fl-accent));
+}
+.al-cat-unit {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--fl-text-sub);
+}
 </style>
 
 <?php
@@ -854,6 +999,65 @@ $showTo   = min($total, $offset + count($assets));
         <?php echo csrfField(); ?>
     </form>
     <?php endif; ?>
+
+    <!-- 1.5) Symmetrical 12-Category Mini-Card Grid with Faint Watermark Icons -->
+    <?php
+    $conciseCatNames = [
+        'computer'         => 'คอมพิวเตอร์',
+        'office'           => 'สำนักงาน',
+        'vehicle'          => 'ยานพาหนะ',
+        'medical'          => 'การแพทย์',
+        'durable'          => 'งานบ้านทั่วไป',
+        'structure'        => 'โรงงาน',
+        'construction'     => 'ก่อสร้าง',
+        'agriculture'      => 'การเกษตร',
+        'electrical_radio' => 'ไฟฟ้าและวิทยุ',
+        'kitchen'          => 'เครื่องครัว',
+        'advertising'      => 'โฆษณาเผยแพร่',
+        'other'            => 'อื่น ๆ',
+    ];
+    $allCatDefs = assetCategories();
+    ?>
+    <section aria-label="เลือกหมวดครุภัณฑ์">
+        <div class="al-cat-sec-hdr">
+            <div class="flex items-center gap-2 text-xs font-semibold fl-t-sub">
+                <i class="fa-solid fa-grip fl-t-brand" aria-hidden="true"></i>
+                <span>หมวดครุภัณฑ์ (<?php echo count($allCatDefs); ?> หมวด)</span>
+            </div>
+            <?php if ($category_filter !== 'all'): ?>
+            <a href="<?php echo h($buildFilterUrl(['category' => '', 'page' => ''])); ?>" class="al-cat-reset-pill pm-num">
+                <i class="fa-solid fa-xmark text-[10px]" aria-hidden="true"></i>
+                <span>แสดงทั้งหมด (<?php echo number_format($totalAll); ?>)</span>
+            </a>
+            <?php endif; ?>
+        </div>
+        <div class="al-cat-grid">
+            <?php foreach ($allCatDefs as $catKey => $catFullLabel):
+                $cmCard       = assetCategoryMeta($catKey);
+                $cardShort    = $conciseCatNames[$catKey] ?? $cmCard['label'];
+                $cardCount    = (int)($cat_counts[$catKey] ?? 0);
+                $isCardActive = ($category_filter === $catKey);
+                $cardHref     = $buildFilterUrl([
+                    'category' => $isCardActive ? '' : $catKey,
+                    'page'     => '',
+                ]);
+            ?>
+            <a href="<?php echo h($cardHref); ?>"
+               class="al-cat-card <?php echo $isCardActive ? 'is-active' : ''; ?>"
+               title="<?php echo h($cmCard['label'] . ' (' . number_format($cardCount) . ' รายการ)'); ?>"
+               <?php echo $isCardActive ? 'aria-current="true"' : ''; ?>>
+                <i class="fa-solid <?php echo h($cmCard['icon']); ?> al-cat-wm" aria-hidden="true"></i>
+                <div class="al-cat-fg">
+                    <span class="al-cat-name"><?php echo h($cardShort); ?></span>
+                </div>
+                <div class="al-cat-count-row">
+                    <strong class="al-cat-num pm-num"><?php echo number_format($cardCount); ?></strong>
+                    <span class="al-cat-unit">รายการ</span>
+                </div>
+            </a>
+            <?php endforeach; ?>
+        </div>
+    </section>
 
     <!-- 2) Unified Executive Workspace Card -->
     <section class="al-workspace-card" aria-label="ตารางทะเบียนครุภัณฑ์และตัวกรอง">
