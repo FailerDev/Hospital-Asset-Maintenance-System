@@ -9,7 +9,7 @@
 
 | รายการ | ค่า |
 | --- | --- |
-| เวอร์ชันปัจจุบัน | **20261228-1** |
+| เวอร์ชันปัจจุบัน | **20261228-2** |
 | วันที่ออกเวอร์ชัน | 2026-12-28 |
 | แหล่งความจริงของเวอร์ชัน | ไฟล์ `VERSION` ที่ราก project (บรรทัดเดียว) |
 | ฟังก์ชันอ่านเวอร์ชัน | `appVersion()` ใน `src/functions.php` |
@@ -69,6 +69,14 @@
 ---
 
 ## 3. ประวัติการพัฒนาแยกตามเวอร์ชัน (Changelog)
+
+### [20261228-2] - 2026-12-28
+
+ปรับโฉมทะเบียนครุภัณฑ์พร้อมกริดหมวดหมู่ Watermark ปรับปรุงรายงานต้นทุนซ่อม True TCO และยกระดับ Responsive ครบทั้ง 65 หน้าจอทุกขนาดอุปกรณ์
+
+- [x] ปรับปรุงหน้า `public/repair_cost_report.php` และ `repairTrueTcoReport()` (`src/modules/repairs/repairs.php`): ล็อกความสูงพื้นที่กราฟ `300px`, เพิ่ม Empty State เมื่อยอดต้นทุนเป็น `0.00 บาท` พร้อมปุ่มสลับดูตามจำนวนใบงาน, ปุ่มสลับ 3 มุมมอง (ต้นทุนซ่อมจริง / ราคาประเมิน / จำนวนใบงาน) และจัดกลุ่มตามหมวดครุภัณฑ์จริง
+- [x] ปรับโฉมหน้า `public/asset_list.php` เป็น Executive Workspace การ์ดเดียวพร้อมแถบตัวกรองด่วน 1 แถว, เพิ่มกริด Mini-Card หมวดครุภัณฑ์ 12 หมวดพร้อมไอคอน Watermark จางๆ ด้านหลัง (2x6 บน Desktop, 6x2 บนมือถือ), ตัดบรรทัด `-` เปล่า และปรับปุ่มจัดการ 5 ปุ่มเป็นขนาดเท่ากัน `32x32px`
+- [x] ตรวจสอบและปรับปรุง Responsive ครบทั้ง 65 หน้า HTML ใน Headless Chrome 3 ขนาดหน้าจอ (`1440x900`, `768x1024`, `390x844` ผ่าน `195/195` รอบ): Windowed Pagination (`my_repairs.php`), Mobile `<fieldset>` & Grid Guard (`asset_form.php`, `kit.css`), โหมดการ์ดรับเข้าคลัง (`pm/inventory/receive.php`), ตัวเลือกคลัง (`pm/inventory/index.php`, `_warehouse_bar.php`), Modal Footer Wrap & Sticky Mobile Empty State (`kit.css`), และแก้ `E_ALL` CSRF (`twofa_setup.php`)
 
 ### [20261228-1] - 2026-12-28
 
