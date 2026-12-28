@@ -27,6 +27,13 @@ fieldset {
   min-width: 0;
 }
 
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear,
+input::-ms-reveal,
+input::-ms-clear {
+  display: none !important;
+}
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
