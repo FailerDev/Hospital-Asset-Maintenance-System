@@ -1,7 +1,10 @@
 <?php
-// public/pm/inventory/index.php — ศูนย์บัญชาการคลังวัสดุหลายคลัง (Multi-Warehouse Command Hub)
-// รองรับการแยกคลังใหญ่ 7 คลัง + คลังย่อย/รพ.สต. เครือข่าย พร้อม KPI มูลค่าล็อตจริง แจ้งเตือนวันหมดอายุ และคิวตรวจ Lot QC (ISO 15189)
-// กฎเหล็ก: ห้ามใช้อักขระ Emoji เด็ดขาด ใช้เฉพาะ Font Awesome Icons และ FL-CLAIM classes (kit.css)
+// =============================================================================
+// public/pm/inventory/index.php — ศูนย์บัญชาการคลังวัสดุหลายคลัง (Executive Bento Workspace)
+// รองรับการแยกคลังใหญ่ 7 คลัง + คลังย่อย/รพ.สต. เครือข่าย พร้อม KPI มูลค่าล็อตจริง
+// กราฟเปรียบเทียบสถานะรายคลัง แจ้งเตือนวันหมดอายุ FEFO และคิวตรวจ Lot QC (ISO 15189)
+// กฎเหล็ก: 0 Unicode Emojis & 0 Unicode Arrows — ใช้เฉพาะ Font Awesome Icons และ FL-CLAIM Tokens
+// =============================================================================
 
 $pageTitle = 'หน้าแรกคลังวัสดุ';
 require __DIR__ . '/../../../src/init.php';
@@ -17,6 +20,24 @@ require_once __DIR__ . '/../../../src/modules/shared/master_data.php';
 function h(?string $s): string
 {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * ย่อตัวเลขมูลค่าสำหรับป้าย KPI ขนาดใหญ่ให้ไม่ล้นกรอบ แต่คง title มูลค่าเต็มไว้เสมอ
+ */
+function formatCompactBaht(float $amount): string
+{
+    $abs = abs($amount);
+    if ($abs >= 1000000000) {
+        return number_format($amount / 1000000000, 2) . 'B';
+    }
+    if ($abs >= 1000000) {
+        return number_format($amount / 1000000, 2) . 'M';
+    }
+    if ($abs >= 100000) {
+        return number_format($amount, 0);
+    }
+    return number_format($amount, 2);
 }
 
 $userId       = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
@@ -91,7 +112,9 @@ if ($selectedWhId !== null && !isset($allowedIdsMap[$selectedWhId]) && !hasGloba
 
 $selectedWarehouse = ($selectedWhId !== null && $selectedWhId > 0) ? warehouseGet($selectedWhId) : null;
 
-$hubMetrics          = ['totals' => [], 'by_warehouse' => []];
+// โหลด metrics ระดับทุกคลังที่เข้าถึงได้ครั้งเดียว เพื่อแสดงทำเนียบคลัง + กราฟเปรียบเทียบครบทุกคลัง
+// และคำนวณยอดรวมเฉพาะคลังที่เลือก ($selectedWhId) หรือรวมทุกคลังตามบริบท
+$allHubMetrics       = ['totals' => [], 'by_warehouse' => []];
 $queues              = [
     'low_stock'            => [],
     'expiring_lots'        => [],
@@ -105,7 +128,7 @@ $viewingFy           = null;
 $loadError           = null;
 
 try {
-    $hubMetrics          = warehouseHubMetrics($selectedWhId);
+    $allHubMetrics       = warehouseHubMetrics(null);
     $queues              = warehouseActionQueues($selectedWhId, 15);
     $unpulledInspections = unpulledInspectionsForReceiving($selectedWhId);
     $viewingFyId         = viewingFiscalYearId();
@@ -120,9 +143,12 @@ try {
     $loadError = 'ไม่สามารถโหลดข้อมูลสรุปคลังวัสดุได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
 }
 
-// กรองการ์ดคลังตามคลังที่ผู้ใช้เข้าถึงได้ (และคำนวณ totals ใหม่กรณีดูทุกคลังแต่มีสิทธิ์บางคลัง)
+// กรองรายการคลังตามสิทธิ์เข้าถึง และคำนวณ totals ตามขอบเขตที่กำลังดูอยู่ ($selectedWhId หรือทั้งหมด)
 $mainCards = [];
 $subCards  = [];
+$whBentoJs = [];
+$alertWhCount = 0;
+
 $totals = [
     'sku_count'           => 0,
     'low_stock_count'     => 0,
@@ -136,28 +162,86 @@ $totals = [
     'draft_receipt_count' => 0,
 ];
 
-foreach ($hubMetrics['by_warehouse'] ?? [] as $wid => $m) {
+$shortWhNameMap = [
+    'WH-GEN'      => 'พัสดุกลาง',
+    'WH-DRUG'     => 'คลังยา',
+    'WH-LAB'      => 'คลัง Lab',
+    'WH-MED'      => 'เวชภัณฑ์',
+    'WH-DENT'     => 'ทันตกรรม',
+    'WH-IT'       => 'คอมฯ/IT',
+    'WH-MAINT'    => 'คลังช่าง',
+    'SUB-OPD-DRUG'=> 'ห้องยา OPD',
+    'SUB-ER'      => 'คลังย่อย ER',
+    'SUB-PCU-01'  => 'รพ.สต.',
+];
+
+foreach ($allHubMetrics['by_warehouse'] ?? [] as $wid => $m) {
     $widInt = (int)$wid;
     if (!hasGlobalWarehouseAccess($userId) && !isset($allowedIdsMap[$widInt])) {
         continue;
     }
-    $whRow = $m['warehouse'];
-    if (($whRow['warehouse_kind'] ?? 'main') === 'main') {
+    $whRow  = $m['warehouse'];
+    $isMain = (($whRow['warehouse_kind'] ?? 'main') === 'main');
+    if ($isMain) {
         $mainCards[$widInt] = $m;
     } else {
         $subCards[$widInt] = $m;
     }
 
+    $skuCnt   = (int)$m['sku_count'];
+    $lowCnt   = (int)$m['low_stock_count'];
+    $expCnt   = (int)$m['expired_count'] + (int)$m['expiring_critical'] + (int)$m['expiring_warn'];
+    $quarCnt  = (int)$m['quarantine_count'];
+    $taskCnt  = (int)$m['pending_req_approve'] + (int)$m['pending_req_issue'] + (int)$m['draft_receipt_count'];
+    $alertSum = $lowCnt + $expCnt + $quarCnt + $taskCnt;
+    if ($alertSum > 0) {
+        $alertWhCount++;
+    }
+
+    $normalSku = max(0, $skuCnt - $lowCnt);
+    $healthPct = $skuCnt > 0 ? round(($normalSku / $skuCnt) * 100, 1) : 100.0;
+
+    $codeStr  = (string)($whRow['code'] ?? ('WH-' . $widInt));
+    $nameStr  = (string)($whRow['name_th'] ?? $codeStr);
+    $shortLbl = $shortWhNameMap[$codeStr] ?? mb_substr(preg_replace('/^(คลัง|ห้อง)/u', '', $nameStr) ?: $nameStr, 0, 10);
+    $rawIcon  = trim((string)($whRow['icon'] ?? 'fa-solid fa-warehouse'));
+    if (strpos($rawIcon, 'fa-') === false) {
+        $rawIcon = 'fa-solid fa-warehouse';
+    } elseif (strpos($rawIcon, 'fa-solid') === false && strpos($rawIcon, 'fa-regular') === false && strpos($rawIcon, 'fa-brands') === false) {
+        $rawIcon = 'fa-solid ' . $rawIcon;
+    }
+
+    $whBentoJs[] = [
+        'id'           => $widInt,
+        'code'         => $codeStr,
+        'name'         => $nameStr,
+        'short_label'  => $shortLbl,
+        'kind'         => $isMain ? 'main' : 'sub',
+        'kind_label'   => whKindLabel($whRow['warehouse_kind'] ?? 'main'),
+        'profile_label'=> whProfileLabel($whRow['profile_type'] ?? 'general'),
+        'dept_name'    => (string)($whRow['department_name'] ?? ''),
+        'icon'         => $rawIcon,
+        'sku_count'    => $skuCnt,
+        'stock_value'  => round((float)$m['stock_value'], 2),
+        'low_stock'    => $lowCnt,
+        'expiry_alert' => $expCnt,
+        'quarantine'   => $quarCnt,
+        'task_count'   => $taskCnt,
+        'alert_count'  => $alertSum,
+        'health_pct'   => $healthPct,
+        'is_selected'  => ($selectedWhId !== null && $selectedWhId === $widInt),
+    ];
+
     if ($selectedWhId !== null && $selectedWhId > 0 && $widInt !== $selectedWhId) {
         continue;
     }
-    $totals['sku_count']           += (int)$m['sku_count'];
-    $totals['low_stock_count']     += (int)$m['low_stock_count'];
+    $totals['sku_count']           += $skuCnt;
+    $totals['low_stock_count']     += $lowCnt;
     $totals['stock_value']          = bcadd($totals['stock_value'], (string)$m['stock_value'], 2);
     $totals['expiring_critical']   += (int)$m['expiring_critical'];
     $totals['expiring_warn']       += (int)$m['expiring_warn'];
     $totals['expired_count']       += (int)$m['expired_count'];
-    $totals['quarantine_count']    += (int)$m['quarantine_count'];
+    $totals['quarantine_count']    += $quarCnt;
     $totals['pending_req_approve'] += (int)$m['pending_req_approve'];
     $totals['pending_req_issue']   += (int)$m['pending_req_issue'];
     $totals['draft_receipt_count'] += (int)$m['draft_receipt_count'];
@@ -165,106 +249,631 @@ foreach ($hubMetrics['by_warehouse'] ?? [] as $wid => $m) {
 
 $expiryTotalAlert = $totals['expired_count'] + $totals['expiring_critical'] + $totals['expiring_warn'] + $totals['quarantine_count'];
 $pendingTaskCount = $totals['pending_req_approve'] + $totals['pending_req_issue'] + $totals['draft_receipt_count'] + count($unpulledInspections);
+$totalWhCount     = count($whBentoJs);
+$mainWhCount      = count($mainCards);
+$subWhCount       = count($subCards);
 
 $initialTab = isset($_GET['tab']) ? (string)$_GET['tab'] : '';
 if (!in_array($initialTab, ['tasks', 'low', 'expiry', 'recent'], true)) {
     $initialTab = $pendingTaskCount > 0 ? 'tasks' : ($expiryTotalAlert > 0 ? 'expiry' : ($totals['low_stock_count'] > 0 ? 'low' : 'recent'));
 }
-$initialKindView = ($selectedWarehouse !== null && ($selectedWarehouse['warehouse_kind'] ?? 'main') !== 'main') ? 'sub' : 'main';
-$whParamSuffix   = ($selectedWhId !== null && $selectedWhId > 0) ? ('?warehouse_id=' . (int)$selectedWhId) : '';
+$whParamSuffix = ($selectedWhId !== null && $selectedWhId > 0) ? ('?warehouse_id=' . (int)$selectedWhId) : '';
+
+$canReceiveCreate = can('inventory.receipt.create') && ($selectedWhId === null || canOnWarehouse('inventory.receipt.create', $selectedWhId, $userId));
+$canReqCreate     = can('inventory.requisition.create');
+$canReqApprove    = can('inventory.requisition.approve');
+$canReqIssue      = can('inventory.requisition.issue');
+$canTransfer      = can('inventory.requisition.issue|inventory.requisition.create');
+$canMatManage     = can('inventory.material.manage');
+$canAutoPr        = can('procurement.request.create') || $canMatManage;
+
+$stockValueFloat  = (float)$totals['stock_value'];
+$stockValueFull   = number_format($stockValueFloat, 2);
+$stockValueHero   = formatCompactBaht($stockValueFloat);
 
 include __DIR__ . '/../../../src/header.php';
 ?>
 <style>
-    .wh-card {
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        gap: 14px;
-        padding: 18px;
-        border-radius: var(--radius-card);
-        border: 1.5px solid var(--card-border);
-        background: var(--surface);
-        box-shadow: var(--shadow-card);
-        transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+/* ===== Executive Bento Workspace (Synced with dashboard.php via FL-CLAIM Semantic Tokens) ===== */
+.inv-exec-bento {
+    --fl-accent: var(--from);
+    --fl-accent-2: var(--to);
+    --fl-surface: var(--surface);
+    --fl-sunken: var(--sunken);
+    --fl-border: var(--border);
+    --fl-text: var(--ink-strong);
+    --fl-text-body: var(--ink);
+    --fl-text-sub: var(--ink-subtle);
+
+    border-radius: 22px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+}
+
+.inv-ne-arrow {
+    display: inline-block;
+    transform: rotate(-45deg);
+    font-size: 11px;
+    transition: transform 0.18s ease;
+}
+
+/* Top Bar Context Controls */
+.inv-top-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.inv-pill-select,
+.inv-pill-link {
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--sunken) 52%, var(--surface));
+    color: var(--ink-strong);
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    max-width: 100%;
+    min-width: 0;
+}
+.inv-pill-select {
+    padding: 0 28px 0 13px;
+    cursor: pointer;
+    outline: none;
+}
+.inv-pill-select:hover,
+.inv-pill-select:focus,
+.inv-pill-link:hover {
+    border-color: color-mix(in srgb, var(--from) 48%, var(--border));
+    background: color-mix(in srgb, var(--from) 10%, var(--surface));
+}
+.inv-pill-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 13px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+/* 1) Top 4-Card KPI Bento Strip */
+.inv-kpi-strip {
+    display: grid;
+    grid-template-columns: 1fr;
+    border-bottom: 1px solid var(--fl-border);
+}
+@media (min-width: 600px) {
+    .inv-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1120px) {
+    .inv-kpi-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.inv-kpi-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 24px;
+    min-height: 146px;
+    padding: 22px 24px;
+    background: var(--fl-surface);
+    color: var(--fl-text);
+    text-decoration: none;
+    text-align: left;
+    font-family: inherit;
+    border: 0;
+    border-bottom: 1px solid var(--fl-border);
+    cursor: pointer;
+    transition: background-color 0.18s ease;
+    min-width: 0;
+}
+.inv-kpi-cell:last-child { border-bottom: 0; }
+@media (max-width: 480px) {
+    .inv-kpi-cell { padding: 18px 16px; min-height: 132px; }
+}
+@media (min-width: 600px) and (max-width: 1119px) {
+    .inv-kpi-cell:nth-child(odd) { border-right: 1px solid var(--fl-border); }
+    .inv-kpi-cell:nth-child(n+3) { border-bottom: 0; }
+}
+@media (min-width: 1120px) {
+    .inv-kpi-cell {
+        border-bottom: 0;
+        border-right: 1px solid var(--fl-border);
     }
-    .wh-card:hover {
-        transform: translateY(-2px);
-        box-shadow: var(--shadow-hover);
+    .inv-kpi-cell:last-child { border-right: 0; }
+}
+.inv-kpi-cell:hover:not(.is-hero) {
+    background: color-mix(in srgb, var(--fl-sunken) 46%, var(--fl-surface));
+}
+.inv-kpi-cell:hover .inv-ne-arrow {
+    transform: rotate(-45deg) translate(1.5px, -1.5px);
+}
+
+/* Hero Card 1 — Soft Ambient Theme-Accent Glow */
+.inv-kpi-cell.is-hero {
+    background:
+        radial-gradient(125% 115% at 96% 100%, color-mix(in srgb, var(--fl-accent) 26%, transparent) 0%, color-mix(in srgb, var(--fl-accent-2) 12%, transparent) 48%, transparent 80%),
+        linear-gradient(145deg, var(--fl-surface) 14%, color-mix(in srgb, var(--t-brand) 78%, var(--fl-surface)) 100%);
+}
+.dark .inv-kpi-cell.is-hero {
+    background:
+        radial-gradient(130% 120% at 96% 100%, color-mix(in srgb, var(--fl-accent) 46%, transparent) 0%, color-mix(in srgb, var(--fl-accent-2) 22%, transparent) 50%, transparent 82%),
+        linear-gradient(148deg, var(--fl-surface) 10%, color-mix(in srgb, var(--fl-accent) 25%, var(--fl-surface)) 100%);
+}
+
+.inv-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.inv-kpi-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--fl-text-body);
+    letter-spacing: -0.005em;
+}
+.inv-kpi-cell.is-hero .inv-kpi-title {
+    color: var(--fl-text);
+    font-weight: 600;
+}
+
+.inv-arrow-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--fl-sunken) 52%, var(--fl-surface));
+    color: var(--fl-text);
+    transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+.inv-kpi-cell:hover .inv-arrow-circle:not(.is-solid) {
+    border-color: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-accent) 12%, var(--fl-surface));
+}
+.inv-arrow-circle.is-solid {
+    background: var(--fl-text);
+    border-color: var(--fl-text);
+    color: var(--fl-surface);
+    box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.28);
+}
+
+.inv-kpi-metric {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    min-width: 0;
+}
+.inv-kpi-num {
+    font-size: clamp(30px, 2.7vw, 42px);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.035em;
+    color: var(--fl-text);
+}
+.inv-kpi-sub {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fl-text-sub);
+    line-height: 1.35;
+}
+.inv-kpi-cell.is-hero .inv-kpi-sub {
+    color: var(--fl-text-body);
+}
+
+/* 2) Main 2-Column Executive Workspace (Left 6 / Right 6) */
+.inv-main-workspace {
+    display: grid;
+    grid-template-columns: 1fr;
+}
+@media (min-width: 1024px) {
+    .inv-main-workspace {
+        grid-template-columns: repeat(12, minmax(0, 1fr));
     }
-    .wh-card.is-selected {
-        border-color: var(--from);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--from) 18%, transparent), var(--shadow-card);
+    .inv-left-col {
+        grid-column: span 6 / span 6;
+        border-right: 1px solid var(--fl-border);
     }
-    .wh-card-metrics {
-        display: grid;
+    .inv-right-col {
+        grid-column: span 6 / span 6;
+    }
+}
+@media (max-width: 1023px) {
+    .inv-left-col {
+        border-bottom: 1px solid var(--fl-border);
+    }
+}
+
+.inv-panel-pad {
+    padding: 22px 24px;
+    min-width: 0;
+}
+@media (max-width: 480px) {
+    .inv-panel-pad { padding: 18px 16px; }
+}
+
+.inv-panel-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.inv-panel-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--fl-text);
+    letter-spacing: -0.01em;
+}
+
+/* Segmented Filter Pills with Circular Count Badges */
+.inv-status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin-top: 16px;
+}
+.inv-filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 5px 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--fl-border);
+    background: transparent;
+    color: var(--fl-text-body);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    user-select: none;
+}
+.inv-filter-pill:hover:not(.is-active) {
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-sunken) 60%, transparent);
+    color: var(--fl-text);
+}
+.inv-filter-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fl-accent) 14%, var(--fl-sunken));
+    color: var(--fl-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    transition: all 0.16s ease;
+}
+.dark .inv-filter-badge {
+    background: var(--fl-text);
+    color: var(--page);
+}
+.inv-filter-pill.is-active {
+    background: var(--fl-text);
+    border-color: var(--fl-text);
+    color: var(--fl-surface);
+    font-weight: 600;
+    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.32);
+}
+.inv-filter-pill.is-active .inv-filter-badge {
+    background: var(--fl-surface);
+    color: var(--fl-text);
+}
+.dark .inv-filter-pill.is-active .inv-filter-badge {
+    background: var(--page);
+    color: var(--fl-text);
+}
+
+/* Minimalist Interactive 10-Warehouse Directory */
+.inv-wh-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) 86px 78px 94px;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 12px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--fl-border) 75%, transparent);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--fl-text-sub);
+}
+.inv-wh-rows {
+    max-height: 452px;
+    overflow-y: auto;
+    padding-top: 4px;
+}
+.inv-wh-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) 86px 78px 94px;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin: 2px 0;
+    border-radius: 13px;
+    border: 1px solid transparent;
+    border-bottom-color: color-mix(in srgb, var(--fl-border) 52%, transparent);
+    color: var(--fl-text);
+    text-decoration: none;
+    transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    min-width: 0;
+}
+.inv-wh-row:last-child {
+    border-bottom-color: transparent;
+}
+.inv-wh-row:hover,
+.inv-wh-row.is-active {
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--fl-accent) 7%, var(--fl-surface)) 0%,
+        color-mix(in srgb, var(--fl-accent) 20%, var(--fl-surface)) 54%,
+        color-mix(in srgb, var(--fl-accent) 11%, var(--fl-surface)) 100%);
+    border-color: color-mix(in srgb, var(--fl-accent) 30%, transparent);
+    box-shadow: 0 8px 20px -12px color-mix(in srgb, var(--fl-accent) 42%, transparent);
+}
+.dark .inv-wh-row:hover,
+.dark .inv-wh-row.is-active {
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--fl-accent) 10%, var(--fl-surface)) 0%,
+        color-mix(in srgb, var(--fl-accent) 28%, var(--fl-surface)) 55%,
+        color-mix(in srgb, var(--fl-accent) 16%, var(--fl-surface)) 100%);
+    border-color: color-mix(in srgb, var(--fl-accent) 36%, transparent);
+}
+
+.inv-wh-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 12.5px;
+    background: color-mix(in srgb, var(--fl-accent) 11%, var(--fl-sunken));
+    color: var(--heading, var(--fl-accent));
+    border: 1px solid color-mix(in srgb, var(--fl-accent) 18%, transparent);
+}
+.inv-wh-row.is-active .inv-wh-icon,
+.inv-wh-row:hover .inv-wh-icon {
+    background: color-mix(in srgb, var(--fl-accent) 22%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--fl-accent) 38%, transparent);
+}
+
+.inv-slim-track {
+    width: 34px;
+    height: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fl-border) 88%, transparent);
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.inv-slim-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--fl-accent);
+}
+
+.inv-state-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.inv-state-pill.is-soft {
+    background: color-mix(in srgb, var(--fl-accent) 20%, var(--fl-surface));
+    color: var(--fl-text);
+    border: 1px solid color-mix(in srgb, var(--fl-accent) 34%, transparent);
+}
+.dark .inv-state-pill.is-soft {
+    background: color-mix(in srgb, var(--fl-accent) 34%, var(--fl-surface));
+    color: var(--fl-text);
+    border-color: color-mix(in srgb, var(--fl-accent) 48%, transparent);
+}
+.inv-state-pill.is-quiet {
+    background: color-mix(in srgb, var(--fl-sunken) 78%, var(--fl-surface));
+    color: var(--fl-text-body);
+    border: 1px solid var(--fl-border);
+}
+
+@media (max-width: 639px) {
+    .inv-wh-head,
+    .inv-wh-row {
+        grid-template-columns: minmax(0, 1.65fr) 72px 84px;
+        gap: 6px;
+        padding-left: 8px;
+        padding-right: 8px;
+    }
+    .inv-col-ready { display: none; }
+}
+
+/* Right Top Panel — Ambient Vertical Column Chart */
+.inv-chart-surface {
+    padding: 22px 24px 18px;
+    border-bottom: 1px solid var(--fl-border);
+    background:
+        radial-gradient(95% 92% at 68% 100%, color-mix(in srgb, var(--fl-accent) 22%, transparent) 0%, color-mix(in srgb, var(--fl-accent-2) 10%, transparent) 54%, transparent 84%),
+        linear-gradient(180deg, var(--fl-surface) 0%, color-mix(in srgb, var(--t-brand) 52%, var(--fl-surface)) 100%);
+    min-width: 0;
+}
+.dark .inv-chart-surface {
+    background:
+        radial-gradient(96% 94% at 68% 100%, color-mix(in srgb, var(--fl-accent) 40%, transparent) 0%, color-mix(in srgb, var(--fl-accent-2) 18%, transparent) 55%, transparent 85%),
+        linear-gradient(180deg, var(--fl-surface) 0%, color-mix(in srgb, var(--fl-accent) 19%, var(--fl-surface)) 100%);
+}
+@media (max-width: 480px) {
+    .inv-chart-surface { padding: 18px 16px 16px; }
+}
+
+.inv-chart-stage {
+    position: relative;
+    width: 100%;
+    height: 268px;
+}
+.inv-chart-empty-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+    padding: 16px;
+    border-radius: 16px;
+    border: 1px dashed color-mix(in srgb, var(--fl-accent) 32%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-surface) 84%, transparent);
+    backdrop-filter: blur(3px);
+}
+.inv-chart-empty-overlay.hidden {
+    display: none;
+}
+
+/* Right Bottom Panel — 2x2 Minimalist Operations Grid */
+.inv-ops-surface {
+    padding: 20px 24px 22px;
+    background: var(--fl-surface);
+    min-width: 0;
+}
+@media (max-width: 480px) {
+    .inv-ops-surface { padding: 18px 16px 20px; }
+}
+.inv-ops-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px 24px;
+    margin-top: 12px;
+}
+@media (min-width: 600px) {
+    .inv-ops-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-        padding: 10px 12px;
-        border-radius: 12px;
-        background: var(--sunken);
-        border: 1px solid var(--border);
     }
+}
+.inv-ops-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--fl-border) 68%, transparent);
+    color: var(--fl-text);
+    text-decoration: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+    border-radius: 10px 10px 0 0;
+    min-width: 0;
+}
+a.inv-ops-item:hover {
+    background: color-mix(in srgb, var(--fl-sunken) 48%, transparent);
+}
+a.inv-ops-item:hover .inv-ne-arrow {
+    transform: rotate(-45deg) translate(1.5px, -1.5px);
+}
+.inv-ops-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: color-mix(in srgb, var(--fl-accent) 13%, var(--fl-sunken));
+    border: 1px solid color-mix(in srgb, var(--fl-accent) 22%, var(--fl-border));
+    color: var(--heading, var(--fl-accent));
+    font-size: 13px;
+}
+
+/* Secondary Quick Strip */
+.inv-quick-strip {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+}
+@media (min-width: 640px) {
+    .inv-quick-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+    .inv-quick-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.inv-quick-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 15px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink-strong);
+    text-decoration: none;
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+    min-width: 0;
+}
+.inv-quick-card:hover {
+    border-color: color-mix(in srgb, var(--from) 45%, var(--border));
+    background: color-mix(in srgb, var(--sunken) 45%, var(--surface));
+}
+.inv-quick-card:hover .inv-ne-arrow {
+    transform: rotate(-45deg) translate(1.5px, -1.5px);
+}
 </style>
 
-<div class="pm-th space-y-6">
-    <?php echo renderBreadcrumb([
-        ['label' => 'ระบบพัสดุ', 'href' => publicUrl('pm/index')],
-        ['label' => 'คลังวัสดุ'],
-    ]); ?>
-
-    <!-- ============= HERO BANNER + MULTI-WAREHOUSE CONTEXT SWITCHER ============= -->
-    <div class="fl-banner fl-hero">
-        <div class="min-w-0">
-            <span class="fl-eyebrow">
-                <i class="<?php echo h($selectedWarehouse !== null ? ($selectedWarehouse['icon'] ?: 'fa-solid fa-warehouse') : 'fa-solid fa-boxes-stacked'); ?>"></i>
-                <?php echo $selectedWarehouse !== null ? h(whKindLabel($selectedWarehouse['warehouse_kind']) . ' · ' . $selectedWarehouse['code']) : 'ศูนย์บัญชาการคลังพัสดุหลายคลัง (Multi-Warehouse Hub)'; ?>
-            </span>
-            <h1 class="mt-2 mb-1">
-                <?php echo $selectedWarehouse !== null ? h($selectedWarehouse['name_th']) : 'หน้าแรกคลังวัสดุ (ภาพรวมทุกคลัง)'; ?>
-            </h1>
-            <p>
-                <?php if ($selectedWarehouse !== null): ?>
-                    โปรไฟล์ <?php echo h(whProfileLabel($selectedWarehouse['profile_type'])); ?>
-                    <?php if (!empty($selectedWarehouse['department_name'])): ?>
-                        · หน่วยงานรับผิดชอบ: <?php echo h($selectedWarehouse['department_name']); ?>
-                    <?php endif; ?>
-                <?php else: ?>
-                    บริหารแยกคลังพัสดุกลาง คลังยา คลัง Lab คลังเวชภัณฑ์ คลังทันตกรรม คลังคอมพิวเตอร์ คลังช่าง และคลังย่อยอย่างครบวงจร
-                <?php endif; ?>
-            </p>
-            <div class="fl-hero-chips">
-                <?php if ($viewingFy !== null): ?>
-                <span class="fl-hero-chip">
-                    <i class="fa-solid fa-calendar-check"></i>
-                    ปีงบประมาณ <span class="pm-num"><?php echo h((string)$viewingFy['year_be']); ?></span>
-                </span>
-                <?php endif; ?>
-                <?php if ($selectedWarehouse !== null): ?>
-                    <?php if ((int)$selectedWarehouse['require_lot_no'] === 1): ?>
-                        <span class="fl-hero-chip"><i class="fa-solid fa-barcode"></i> บังคับเลขล็อต</span>
-                    <?php endif; ?>
-                    <?php if ((int)$selectedWarehouse['require_expiry_date'] === 1): ?>
-                        <span class="fl-hero-chip"><i class="fa-solid fa-clock"></i> บังคับวันหมดอายุ / FEFO</span>
-                    <?php endif; ?>
-                    <?php if ((int)$selectedWarehouse['default_quarantine_on_receive'] === 1): ?>
-                        <span class="fl-hero-chip"><i class="fa-solid fa-flask-vial"></i> กักกันรอตรวจ Lot QC (ISO 15189)</span>
-                    <?php endif; ?>
-                <?php else: ?>
-                    <span class="fl-hero-chip">
-                        <i class="fa-solid fa-warehouse"></i>
-                        คลังใหญ่ <span class="pm-num"><?php echo count($mainCards); ?></span> · คลังย่อย/รพ.สต. <span class="pm-num"><?php echo count($subCards); ?></span>
-                    </span>
-                <?php endif; ?>
-            </div>
+<div class="pm-th space-y-6 max-w-7xl mx-auto">
+    <!-- ============= TOP BAR: Breadcrumb + Responsive Multi-Warehouse Switcher ============= -->
+    <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <?php
+            $crumbs = [
+                ['label' => 'ระบบพัสดุ', 'href' => publicUrl('pm/index')],
+                ['label' => 'คลังวัสดุ'],
+            ];
+            if ($selectedWarehouse !== null) {
+                $crumbs = [
+                    ['label' => 'ระบบพัสดุ', 'href' => publicUrl('pm/index')],
+                    ['label' => 'คลังวัสดุ', 'href' => publicUrl('pm/inventory/index?switch_wh=all')],
+                    ['label' => (string)$selectedWarehouse['name_th']],
+                ];
+            }
+            echo renderBreadcrumb($crumbs);
+            ?>
+            <?php if ($viewingFy !== null): ?>
+                <span class="fl-status fl-tone-brand pm-num">ปีงบ <?php echo h((string)$viewingFy['year_be']); ?></span>
+            <?php endif; ?>
         </div>
 
-        <div class="flex flex-col items-stretch sm:items-end gap-3 min-w-0 max-w-full">
-            <form method="GET" action="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="flex flex-wrap items-center gap-2 min-w-0 max-w-full w-full sm:w-auto">
-                <label for="hubWhPicker" class="text-xs font-semibold shrink-0" style="color: var(--banner-ink);">มุมมองคลัง:</label>
-                <select id="hubWhPicker" name="switch_wh" onchange="this.form.submit()" class="cc-select" style="flex: 1 1 190px; width: auto; min-width: 0; max-width: 100%;">
+        <div class="inv-top-controls">
+            <?php if ($selectedWarehouse !== null): ?>
+                <a href="<?php echo h(publicUrl('pm/inventory/index?switch_wh=all')); ?>" class="inv-pill-link" title="สลับกลับไปดูภาพรวมทุกคลังวัสดุ">
+                    <i class="fa-solid fa-layer-group text-[11px]"></i>
+                    <span>รวมทุกคลัง (<?php echo $totalWhCount; ?>)</span>
+                </a>
+            <?php endif; ?>
+
+            <form method="GET" action="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="flex items-center gap-2 min-w-0 max-w-full">
+                <label for="hubWhPicker" class="sr-only">เลือกมุมมองคลังวัสดุ</label>
+                <select id="hubWhPicker" name="switch_wh" onchange="this.form.submit()" class="inv-pill-select">
                     <option value="all" <?php echo $selectedWhId === null ? 'selected' : ''; ?>>
-                        ทุกคลังวัสดุ (ภาพรวม <?php echo count($mainCards) + count($subCards); ?> คลัง)
+                        มุมมอง: ทุกคลังวัสดุ (<?php echo $totalWhCount; ?> คลัง)
                     </option>
                     <?php if (!empty($mainCards)): ?>
                     <optgroup label="คลังใหญ่ (Main Warehouses)">
@@ -287,30 +896,40 @@ include __DIR__ . '/../../../src/header.php';
                 </select>
             </form>
 
-            <div class="fl-hero-actions">
-                <?php if (can('inventory.receipt.create') && ($selectedWhId === null || canOnWarehouse('inventory.receipt.create', $selectedWhId, $userId))): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/receive' . $whParamSuffix)); ?>" class="fl-hero-btn fl-solid">
-                    <i class="fa-solid fa-truck-ramp-box"></i> บันทึกใบรับเข้า
+            <?php if ($canMatManage): ?>
+                <a href="<?php echo h(publicUrl('pm/inventory/warehouses')); ?>" class="inv-pill-link" title="ตั้งค่าคลังวัสดุและสิทธิ์ประจำคลัง">
+                    <i class="fa-solid fa-sliders text-[11px]"></i>
+                    <span class="hidden sm:inline">ตั้งค่าคลัง</span>
                 </a>
-                <?php endif; ?>
-                <?php if (can('inventory.requisition.create')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/requisition' . $whParamSuffix)); ?>" class="fl-hero-btn">
-                    <i class="fa-solid fa-file-export"></i> ขอเบิกวัสดุ
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.requisition.issue|inventory.requisition.create')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/transfer' . ($selectedWhId ? '?from_warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="fl-hero-btn">
-                    <i class="fa-solid fa-right-left"></i> โอนระหว่างคลัง
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.material.manage')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/warehouses')); ?>" class="fl-hero-btn">
-                    <i class="fa-solid fa-warehouse"></i> ตั้งค่าคลังวัสดุ
-                </a>
-                <?php endif; ?>
-            </div>
+            <?php endif; ?>
         </div>
     </div>
+
+    <?php if ($selectedWarehouse !== null): ?>
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl border fl-bd fl-bg-sunken text-xs">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="font-semibold fl-t-strong">
+                <i class="<?php echo h($selectedWarehouse['icon'] ?: 'fa-solid fa-warehouse'); ?> fl-t-brand mr-1"></i>
+                กำลังเจาะลึก: <?php echo h($selectedWarehouse['code'] . ' — ' . $selectedWarehouse['name_th']); ?>
+            </span>
+            <span class="fl-t-sub">· โปรไฟล์ <?php echo h(whProfileLabel($selectedWarehouse['profile_type'])); ?></span>
+            <?php if (!empty($selectedWarehouse['department_name'])): ?>
+                <span class="fl-t-sub">· <?php echo h($selectedWarehouse['department_name']); ?></span>
+            <?php endif; ?>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+            <?php if ((int)$selectedWarehouse['require_lot_no'] === 1): ?>
+                <span class="fl-status fl-tone-info"><i class="fa-solid fa-barcode"></i> บังคับเลขล็อต</span>
+            <?php endif; ?>
+            <?php if ((int)$selectedWarehouse['require_expiry_date'] === 1): ?>
+                <span class="fl-status fl-tone-warn"><i class="fa-solid fa-clock"></i> บังคับวันหมดอายุ FEFO</span>
+            <?php endif; ?>
+            <?php if ((int)$selectedWarehouse['default_quarantine_on_receive'] === 1): ?>
+                <span class="fl-status fl-tone-bad"><i class="fa-solid fa-flask-vial"></i> กักกันรอ Lot QC (ISO 15189)</span>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <?php if ($flashOk !== null): ?>
         <?php echo renderFlash('ok', $flashOk); ?>
@@ -322,254 +941,344 @@ include __DIR__ . '/../../../src/header.php';
         <?php echo renderFlash('bad', $loadError); ?>
     <?php endif; ?>
 
-    <!-- ============= 5 KPI CARDS (มูลค่าคงคลังคำนวณจากต้นทุนล็อตจริง) ============= -->
-    <div class="fl-kpis">
-        <a href="<?php echo h(publicUrl('pm/inventory/materials' . ($selectedWhId ? '?switch_wh=' . (int)$selectedWhId : ''))); ?>" class="fl-kpi fl-tone-brand">
-            <div class="fl-tile"><i class="fa-solid fa-clipboard-list"></i></div>
-            <div class="fl-kpi-body">
-                <small>รายการวัสดุในคลัง</small>
-                <b class="pm-num"><?php echo number_format($totals['sku_count']); ?></b>
-                <em><?php echo $selectedWarehouse !== null ? h($selectedWarehouse['name_th']) : 'รายการที่เปิดใช้งานรวม'; ?></em>
-            </div>
-        </a>
-
-        <div class="fl-kpi fl-tone-info">
-            <div class="fl-tile"><i class="fa-solid fa-sack-dollar"></i></div>
-            <div class="fl-kpi-body">
-                <small>มูลค่าคงคลังจริงตามล็อต</small>
-                <b class="pm-num"><?php echo number_format((float)$totals['stock_value'], 2); ?></b>
-                <em>บาท (คำนวณจากล็อตคงเหลือจริง)</em>
-            </div>
-        </div>
-
-        <a href="<?php echo h(publicUrl('pm/inventory/materials?low_stock=1' . ($selectedWhId ? '&switch_wh=' . (int)$selectedWhId : ''))); ?>"
-           class="fl-kpi <?php echo $totals['low_stock_count'] > 0 ? 'fl-tone-warn' : 'fl-tone-ok'; ?>">
-            <div class="fl-tile"><i class="fa-solid fa-triangle-exclamation"></i></div>
-            <div class="fl-kpi-body">
-                <small>ต่ำกว่าจุดสั่งซื้อ</small>
-                <b class="pm-num"><?php echo number_format($totals['low_stock_count']); ?></b>
-                <em><?php echo $totals['low_stock_count'] > 0 ? 'รายการต้องจัดซื้อเติมสต็อก' : 'สต็อกอยู่ในเกณฑ์ปกติ'; ?></em>
-            </div>
-        </a>
-
-        <button type="button" onclick="hubSwitchTab('expiry')"
-                class="fl-kpi text-left <?php echo ($totals['expired_count'] > 0 || $totals['expiring_critical'] > 0 || $totals['quarantine_count'] > 0) ? 'fl-tone-bad' : ($totals['expiring_warn'] > 0 ? 'fl-tone-warn' : 'fl-tone-ok'); ?>">
-            <div class="fl-tile"><i class="fa-solid fa-hourglass-half"></i></div>
-            <div class="fl-kpi-body">
-                <small>ใกล้หมดอายุ / รอตรวจ QC</small>
-                <b class="pm-num"><?php echo number_format($expiryTotalAlert); ?></b>
-                <em>
-                    หมดอายุ <?php echo (int)$totals['expired_count']; ?>
-                    · วิกฤต <?php echo (int)$totals['expiring_critical']; ?>
-                    · กักกัน QC <?php echo (int)$totals['quarantine_count']; ?>
-                </em>
-            </div>
-        </button>
-
-        <button type="button" onclick="hubSwitchTab('tasks')"
-                class="fl-kpi text-left <?php echo $pendingTaskCount > 0 ? 'fl-tone-warn' : 'fl-tone-ok'; ?>">
-            <div class="fl-tile"><i class="fa-solid fa-inbox"></i></div>
-            <div class="fl-kpi-body">
-                <small>คิวงานรอดำเนินการ</small>
-                <b class="pm-num"><?php echo number_format($pendingTaskCount); ?></b>
-                <em>
-                    อนุมัติ <?php echo (int)$totals['pending_req_approve']; ?>
-                    · จ่าย <?php echo (int)$totals['pending_req_issue']; ?>
-                    · ร่าง/ตรวจรับ <?php echo (int)($totals['draft_receipt_count'] + count($unpulledInspections)); ?>
-                </em>
-            </div>
-        </button>
-    </div>
-
-    <!-- ============= VISUAL WAREHOUSE CARDS (คลังใหญ่ 7 คลัง vs คลังย่อย/รพ.สต.) ============= -->
-    <section class="fl-box">
-        <div class="fl-box-head">
-            <div class="flex flex-wrap items-center gap-3">
-                <h3><i class="fa-solid fa-warehouse fl-t-brand"></i> แยกตามคลังวัสดุ</h3>
-                <div class="fl-segmented" role="tablist" aria-label="ประเภทคลังวัสดุ">
-                    <button type="button" id="hubKindMainBtn" class="<?php echo $initialKindView === 'main' ? 'fl-on' : ''; ?>" onclick="hubSwitchKind('main')">
-                        <i class="fa-solid fa-building-shield"></i>
-                        คลังใหญ่ (<span class="pm-num"><?php echo count($mainCards); ?></span>)
-                    </button>
-                    <button type="button" id="hubKindSubBtn" class="<?php echo $initialKindView === 'sub' ? 'fl-on' : ''; ?>" onclick="hubSwitchKind('sub')">
-                        <i class="fa-solid fa-house-medical"></i>
-                        คลังย่อย &amp; รพ.สต. เครือข่าย (<span class="pm-num"><?php echo count($subCards); ?></span>)
-                    </button>
+    <!-- ============= SECTION 1: EXECUTIVE MULTI-WAREHOUSE BENTO WORKSPACE ============= -->
+    <?php
+    $matUrl     = publicUrl('pm/inventory/materials' . ($selectedWhId ? '?switch_wh=' . (int)$selectedWhId : ''));
+    $lowMatUrl  = publicUrl('pm/inventory/materials?low_stock=1' . ($selectedWhId ? '&switch_wh=' . (int)$selectedWhId : ''));
+    $scopeLabel = $selectedWarehouse !== null
+        ? ('คลังนี้ · ' . number_format($totals['sku_count']) . ' รายการ')
+        : ('บาท · ' . number_format($totals['sku_count']) . ' รายการรวม ' . $totalWhCount . ' คลัง');
+    if ($selectedWarehouse !== null) {
+        $scopeLabel = 'บาท · ' . number_format($totals['sku_count']) . ' รายการในคลังนี้';
+    }
+    ?>
+    <section class="inv-exec-bento" aria-label="ศูนย์บัญชาการคลังวัสดุหลายคลัง">
+        <!-- Top 4-Card Executive KPI Strip -->
+        <div class="inv-kpi-strip">
+            <!-- Card 1 (Hero): มูลค่าคงคลังตามล็อตจริง -->
+            <a href="<?php echo h($matUrl); ?>" class="inv-kpi-cell is-hero" title="มูลค่าคงคลังตามล็อตจริง <?php echo h($stockValueFull); ?> บาท">
+                <div class="inv-kpi-top">
+                    <span class="inv-kpi-title">มูลค่าคงคลังตามล็อตจริง</span>
+                    <span class="inv-arrow-circle is-solid" aria-hidden="true">
+                        <i class="fa-solid fa-arrow-right inv-ne-arrow"></i>
+                    </span>
                 </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <?php if ($selectedWhId !== null): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/index?switch_wh=all')); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
-                    <i class="fa-solid fa-layer-group"></i> แสดงรวมทุกคลัง
-                </a>
-                <?php endif; ?>
-                <input type="search" id="hubWhSearch" class="cc-input" style="height: 34px; width: 220px;" placeholder="ค้นหาชื่อหรือรหัสคลัง...">
-            </div>
+                <div class="inv-kpi-metric">
+                    <strong class="inv-kpi-num pm-num"><?php echo h($stockValueHero); ?></strong>
+                    <span class="inv-kpi-sub pm-num"><?php echo h($scopeLabel); ?></span>
+                </div>
+            </a>
+
+            <!-- Card 2: ต่ำกว่าจุดสั่งซื้อ -->
+            <a href="<?php echo h($lowMatUrl); ?>" class="inv-kpi-cell">
+                <div class="inv-kpi-top">
+                    <span class="inv-kpi-title">ต่ำกว่าจุดสั่งซื้อ (Min)</span>
+                    <span class="inv-arrow-circle" aria-hidden="true">
+                        <i class="fa-solid fa-arrow-right inv-ne-arrow"></i>
+                    </span>
+                </div>
+                <div class="inv-kpi-metric">
+                    <strong class="inv-kpi-num pm-num"><?php echo number_format($totals['low_stock_count']); ?></strong>
+                    <span class="inv-kpi-sub pm-num">
+                        <?php echo $totals['low_stock_count'] > 0
+                            ? 'รายการต้องเติมสต็อก / Auto-PR'
+                            : 'สต็อกอยู่ในเกณฑ์ปกติ'; ?>
+                    </span>
+                </div>
+            </a>
+
+            <!-- Card 3: ใกล้หมดอายุ FEFO / รอตรวจ QC -->
+            <button type="button" onclick="hubSwitchTab('expiry', true)" class="inv-kpi-cell">
+                <div class="inv-kpi-top">
+                    <span class="inv-kpi-title">ใกล้หมดอายุ FEFO / รอ QC</span>
+                    <span class="inv-arrow-circle" aria-hidden="true">
+                        <i class="fa-solid fa-arrow-right inv-ne-arrow"></i>
+                    </span>
+                </div>
+                <div class="inv-kpi-metric">
+                    <strong class="inv-kpi-num pm-num"><?php echo number_format($expiryTotalAlert); ?></strong>
+                    <span class="inv-kpi-sub pm-num">
+                        หมดอายุ <?php echo (int)$totals['expired_count']; ?> · วิกฤต <?php echo (int)$totals['expiring_critical']; ?> · QC <?php echo (int)$totals['quarantine_count']; ?>
+                    </span>
+                </div>
+            </button>
+
+            <!-- Card 4: คิวเบิกจ่าย & รับเข้าคลังรอดำเนินการ -->
+            <button type="button" onclick="hubSwitchTab('tasks', true)" class="inv-kpi-cell">
+                <div class="inv-kpi-top">
+                    <span class="inv-kpi-title">คิวเบิกจ่าย &amp; รับเข้ารอดำเนินการ</span>
+                    <span class="inv-arrow-circle" aria-hidden="true">
+                        <i class="fa-solid fa-arrow-right inv-ne-arrow"></i>
+                    </span>
+                </div>
+                <div class="inv-kpi-metric">
+                    <strong class="inv-kpi-num pm-num"><?php echo number_format($pendingTaskCount); ?></strong>
+                    <span class="inv-kpi-sub pm-num">
+                        อนุมัติ <?php echo (int)$totals['pending_req_approve']; ?> · จ่าย <?php echo (int)$totals['pending_req_issue']; ?> · รอรับ <?php echo (int)($totals['draft_receipt_count'] + count($unpulledInspections)); ?>
+                    </span>
+                </div>
+            </button>
         </div>
 
-        <div class="fl-box-body">
-            <?php
-            $renderCardGroup = function (array $cards, string $groupKey, bool $visible) use ($selectedWhId, $userId): void {
-                ?>
-                <div id="hubCardGroup-<?php echo h($groupKey); ?>" class="<?php echo $visible ? '' : 'hidden'; ?>">
-                    <?php if (empty($cards)): ?>
-                        <div class="fl-empty">
-                            <i class="fa-solid fa-warehouse"></i>
-                            <b>ยังไม่มีคลังในกลุ่มนี้</b>
-                            <p>ผู้ดูแลระบบสามารถเพิ่มคลังใหญ่หรือคลังย่อยเพิ่มเติมได้ที่หน้าตั้งค่าคลังวัสดุ</p>
-                        </div>
-                    <?php else: ?>
-                        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                            <?php foreach ($cards as $wid => $m):
-                                $w        = $m['warehouse'];
-                                $isSel    = ($selectedWhId === (int)$wid);
-                                $toneCls  = whToneClass($w['theme_tone'] ?? 'brand');
-                                $expCount = (int)$m['expired_count'] + (int)$m['expiring_critical'] + (int)$m['expiring_warn'];
-                                $taskCnt  = (int)$m['pending_req_approve'] + (int)$m['pending_req_issue'] + (int)$m['draft_receipt_count'];
-                                $isMain   = (($w['warehouse_kind'] ?? 'main') === 'main');
-                            ?>
-                            <article class="wh-card <?php echo $isSel ? 'is-selected' : ''; ?>"
-                                     data-wh-search="<?php echo h(mb_strtolower($w['code'] . ' ' . $w['name_th'] . ' ' . ($w['department_name'] ?? ''), 'UTF-8')); ?>">
-                                <div class="space-y-3">
-                                    <div class="flex items-start justify-between gap-2">
-                                        <div class="flex items-center gap-3 min-w-0">
-                                            <div class="fl-tile <?php echo h($toneCls); ?>">
-                                                <i class="<?php echo h($w['icon'] ?: 'fa-solid fa-warehouse'); ?>"></i>
-                                            </div>
-                                            <div class="min-w-0">
-                                                <div class="flex items-center gap-1.5 flex-wrap">
-                                                    <span class="text-xs font-bold font-mono fl-t-sub pm-num"><?php echo h($w['code']); ?></span>
-                                                    <span class="fl-status <?php echo h($toneCls); ?>"><?php echo h(whProfileLabel($w['profile_type'])); ?></span>
-                                                </div>
-                                                <h4 class="text-base font-bold fl-t-strong truncate mt-0.5" title="<?php echo h($w['name_th']); ?>">
-                                                    <?php echo h($w['name_th']); ?>
-                                                </h4>
-                                                <p class="text-xs fl-t-sub truncate">
-                                                    <?php if (!$isMain && !empty($w['parent_warehouse_name'])): ?>
-                                                        เบิก/โอนจาก: <?php echo h($w['parent_warehouse_name']); ?>
-                                                    <?php elseif (!empty($w['department_name'])): ?>
-                                                        ดูแลโดย: <?php echo h($w['department_name']); ?>
-                                                    <?php else: ?>
-                                                        <?php echo h(whKindLabel($w['warehouse_kind'])); ?>
-                                                    <?php endif; ?>
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <?php if ($isSel): ?>
-                                            <span class="fl-status fl-tone-ok"><i class="fa-solid fa-circle-check"></i> กำลังดู</span>
-                                        <?php endif; ?>
-                                    </div>
-
-                                    <div class="wh-card-metrics">
-                                        <div>
-                                            <span class="text-[11px] font-semibold fl-t-sub block">รายการวัสดุ</span>
-                                            <strong class="text-base font-bold fl-t-strong pm-num"><?php echo number_format((int)$m['sku_count']); ?></strong>
-                                            <span class="text-[11px] fl-t-sub">รายการ</span>
-                                        </div>
-                                        <div class="text-right">
-                                            <span class="text-[11px] font-semibold fl-t-sub block">มูลค่าคงคลังจริง</span>
-                                            <strong class="text-base font-bold fl-t-strong pm-num"><?php echo number_format((float)$m['stock_value'], 2); ?></strong>
-                                            <span class="text-[11px] fl-t-sub">บาท</span>
-                                        </div>
-                                    </div>
-
-                                    <div class="flex flex-wrap items-center gap-1.5 min-h-[26px]">
-                                        <?php if ((int)$m['low_stock_count'] > 0): ?>
-                                            <span class="fl-status fl-tone-warn">
-                                                <i class="fa-solid fa-triangle-exclamation"></i> ใกล้หมด <span class="pm-num"><?php echo (int)$m['low_stock_count']; ?></span>
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if ($expCount > 0): ?>
-                                            <span class="fl-status <?php echo ((int)$m['expired_count'] + (int)$m['expiring_critical']) > 0 ? 'fl-tone-bad' : 'fl-tone-warn'; ?>">
-                                                <i class="fa-solid fa-hourglass-end"></i> ใกล้หมดอายุ <span class="pm-num"><?php echo $expCount; ?></span>
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if ((int)$m['quarantine_count'] > 0): ?>
-                                            <span class="fl-status fl-tone-bad">
-                                                <i class="fa-solid fa-flask-vial"></i> รอตรวจ QC <span class="pm-num"><?php echo (int)$m['quarantine_count']; ?></span>
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if ($taskCnt > 0): ?>
-                                            <span class="fl-status fl-tone-info">
-                                                <i class="fa-solid fa-inbox"></i> งานค้าง <span class="pm-num"><?php echo $taskCnt; ?></span>
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if ((int)$m['low_stock_count'] === 0 && $expCount === 0 && (int)$m['quarantine_count'] === 0 && $taskCnt === 0): ?>
-                                            <span class="fl-status fl-tone-ok">
-                                                <i class="fa-solid fa-circle-check"></i> สถานะคลังปกติ
-                                            </span>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-
-                                <div class="pt-3 border-t fl-bd flex flex-wrap items-center justify-between gap-2">
-                                    <a href="<?php echo h(publicUrl('pm/inventory/index?switch_wh=' . (int)$wid)); ?>"
-                                       class="cc-btn <?php echo $isSel ? 'cc-btn-ghost' : 'cc-btn-primary'; ?> cc-btn-sm">
-                                        <i class="fa-solid fa-magnifying-glass-chart"></i>
-                                        <?php echo $isSel ? 'ดูเฉพาะคลังนี้อยู่' : 'เจาะลึกคลังนี้'; ?>
-                                    </a>
-                                    <div class="inline-flex flex-wrap items-center gap-1.5">
-                                        <a href="<?php echo h(publicUrl('pm/inventory/materials?switch_wh=' . (int)$wid)); ?>"
-                                           class="cc-btn cc-btn-ghost cc-btn-sm" title="ดูทะเบียนวัสดุของคลังนี้">
-                                            <i class="fa-solid fa-clipboard-list"></i> ทะเบียน
-                                        </a>
-                                        <?php if ($isMain && canOnWarehouse('inventory.receipt.create', (int)$wid, $userId)): ?>
-                                            <a href="<?php echo h(publicUrl('pm/inventory/receive?warehouse_id=' . (int)$wid)); ?>"
-                                               class="cc-btn cc-btn-ghost cc-btn-sm" title="รับวัสดุเข้าคลังนี้">
-                                                <i class="fa-solid fa-plus"></i> รับเข้า
-                                            </a>
-                                        <?php elseif (!$isMain && can('inventory.requisition.issue|inventory.requisition.create')): ?>
-                                            <a href="<?php echo h(publicUrl('pm/inventory/transfer?to_warehouse_id=' . (int)$wid . (!empty($w['parent_warehouse_id']) ? '&from_warehouse_id=' . (int)$w['parent_warehouse_id'] : ''))); ?>"
-                                               class="cc-btn cc-btn-ghost cc-btn-sm" title="โอนเติมสต็อกเข้าคลังย่อยนี้">
-                                                <i class="fa-solid fa-right-left"></i> โอนเติม
-                                            </a>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                            </article>
-                            <?php endforeach; ?>
-                        </div>
+        <!-- Main 2-Column Executive Workspace (Left 6 / Right 6) -->
+        <div class="inv-main-workspace">
+            <!-- Left Column: Interactive 10-Warehouse Directory & Filter Pills -->
+            <div class="inv-left-col inv-panel-pad">
+                <div class="inv-panel-hdr">
+                    <h2 class="inv-panel-title">ทำเนียบคลังวัสดุแยกตามหน่วยคลัง</h2>
+                    <?php if (!empty($whBentoJs)): ?>
+                    <div>
+                        <label for="hubWhSort" class="sr-only">เรียงลำดับคลังวัสดุ</label>
+                        <select id="hubWhSort" class="inv-pill-select">
+                            <option value="value_desc">เรียงตามมูลค่าสูงสุด</option>
+                            <option value="sku_desc">เรียงตามจำนวนรายการ</option>
+                            <option value="alert_desc">แจ้งเตือน / งานค้างสูงสุด</option>
+                        </select>
+                    </div>
                     <?php endif; ?>
                 </div>
-                <?php
-            };
 
-            $renderCardGroup($mainCards, 'main', $initialKindView === 'main');
-            $renderCardGroup($subCards, 'sub', $initialKindView === 'sub');
-            ?>
+                <?php if (empty($whBentoJs)): ?>
+                <div class="fl-empty py-12 text-center">
+                    <i class="fa-solid fa-warehouse text-2xl fl-t-sub mb-2 block"></i>
+                    <p class="text-sm fl-t-sub">ยังไม่มีคลังวัสดุที่คุณได้รับสิทธิ์เข้าถึง</p>
+                </div>
+                <?php else: ?>
+                <div class="inv-status-pills" id="hubKindPills" role="tablist" aria-label="กรองตามประเภทคลังวัสดุ">
+                    <button type="button" class="inv-filter-pill is-active" data-kind-key="all" role="tab" aria-selected="true">
+                        <span>ทั้งหมด</span>
+                        <span class="inv-filter-badge pm-num"><?php echo number_format($totalWhCount); ?></span>
+                    </button>
+                    <button type="button" class="inv-filter-pill" data-kind-key="main" role="tab" aria-selected="false">
+                        <span>คลังใหญ่</span>
+                        <span class="inv-filter-badge pm-num"><?php echo number_format($mainWhCount); ?></span>
+                    </button>
+                    <button type="button" class="inv-filter-pill" data-kind-key="sub" role="tab" aria-selected="false">
+                        <span>คลังย่อย / รพ.สต.</span>
+                        <span class="inv-filter-badge pm-num"><?php echo number_format($subWhCount); ?></span>
+                    </button>
+                    <button type="button" class="inv-filter-pill" data-kind-key="alerts" role="tab" aria-selected="false">
+                        <span>ต้องดูแล</span>
+                        <span class="inv-filter-badge pm-num"><?php echo number_format($alertWhCount); ?></span>
+                    </button>
+                </div>
+
+                <div class="inv-wh-head">
+                    <span>คลังวัสดุ</span>
+                    <span class="inv-col-ready">ความพร้อม</span>
+                    <span class="text-right" id="hubColValueLabel">มูลค่า (บ.)</span>
+                    <span class="text-right">สถานะคลัง</span>
+                </div>
+                <div id="hubWhRows" class="inv-wh-rows scroll-clean"></div>
+                <?php endif; ?>
+            </div>
+
+            <!-- Right Column: Single-Accent Vertical Bar Chart + 2x2 Warehouse Operations Grid -->
+            <div class="inv-right-col flex flex-col justify-between">
+                <!-- Right Top: Single-Accent Vertical Gradient Column Chart -->
+                <div class="inv-chart-surface">
+                    <div class="inv-panel-hdr mb-2">
+                        <div class="min-w-0">
+                            <h2 class="inv-panel-title">กราฟสถานะคงคลังรายหน่วยคลัง</h2>
+                            <p class="text-xs fl-t-sub mt-0.5 pm-num truncate" id="hubChartCaption">
+                                เปรียบเทียบ <?php echo number_format($totalWhCount); ?> คลัง · มูลค่ารวม <?php echo h($stockValueFull); ?> บาท
+                            </p>
+                        </div>
+                        <?php if (!empty($whBentoJs)): ?>
+                        <div>
+                            <label for="hubChartMetric" class="sr-only">ตัวชี้วัดบนกราฟคลังวัสดุ</label>
+                            <select id="hubChartMetric" class="inv-pill-select">
+                                <option value="stock_value">มูลค่าคงคลัง (บาท)</option>
+                                <option value="sku_count">จำนวนรายการ (SKU)</option>
+                                <option value="health_pct">% สต็อกพร้อมจ่าย</option>
+                                <option value="alert_count">แจ้งเตือน &amp; งานค้าง</option>
+                            </select>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if (empty($whBentoJs)): ?>
+                    <div class="py-12 text-center text-sm fl-t-sub">ไม่มีข้อมูลคลังวัสดุสำหรับแสดงกราฟ</div>
+                    <?php else: ?>
+                    <div class="inv-chart-stage">
+                        <canvas id="hubWarehouseChart" aria-label="กราฟแท่งแนวตั้งเปรียบเทียบสถานะรายคลังวัสดุ" role="img"></canvas>
+                        <div id="hubChartEmptyOverlay" class="inv-chart-empty-overlay hidden">
+                            <span class="inv-ops-avatar" aria-hidden="true">
+                                <i class="fa-solid fa-chart-column"></i>
+                            </span>
+                            <p class="text-sm font-semibold fl-t-strong" id="hubChartEmptyTitle">ยังไม่มีค่าในมุมมองตัวชี้วัดนี้</p>
+                            <p class="text-xs fl-t-sub max-w-xs" id="hubChartEmptySub">คลังวัสดุในกลุ่มที่เลือกมียอดตัวชี้วัดนี้เป็น 0 สามารถสลับดูจำนวนรายการวัสดุหรือ % ความพร้อมสต็อกได้ทันที</p>
+                            <button type="button" id="hubChartFallbackBtn" class="inv-pill-link mt-1" style="cursor: pointer;">
+                                <i class="fa-solid fa-arrows-rotate text-[11px]"></i>
+                                <span>สลับดู % สต็อกพร้อมจ่าย</span>
+                            </button>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+                </div>
+
+                <!-- Right Bottom: 2x2 Minimalist Warehouse Operations & Alerts Grid -->
+                <div class="inv-ops-surface">
+                    <div class="inv-panel-hdr">
+                        <h3 class="inv-panel-title">ปฏิบัติการคลังด่วน &amp; ควบคุมล็อต</h3>
+                        <a href="<?php echo h($matUrl); ?>" class="inv-pill-link">
+                            <span>ทะเบียนวัสดุ &amp; ล็อต</span>
+                            <i class="fa-solid fa-arrow-right inv-ne-arrow" aria-hidden="true"></i>
+                        </a>
+                    </div>
+
+                    <?php
+                    $rcvHref = $canReceiveCreate
+                        ? publicUrl('pm/inventory/receive' . $whParamSuffix)
+                        : publicUrl('pm/inventory/materials' . ($selectedWhId ? '?switch_wh=' . (int)$selectedWhId : ''));
+
+                    if ($canReqIssue && $totals['pending_req_issue'] > 0) {
+                        $flowHref = publicUrl('pm/inventory/requisition_issue' . $whParamSuffix);
+                    } elseif ($canReqApprove && $totals['pending_req_approve'] > 0) {
+                        $flowHref = publicUrl('pm/inventory/requisition_approve' . $whParamSuffix);
+                    } elseif ($canTransfer) {
+                        $flowHref = publicUrl('pm/inventory/transfer' . ($selectedWhId ? '?from_warehouse_id=' . (int)$selectedWhId : ''));
+                    } elseif ($canReqCreate) {
+                        $flowHref = publicUrl('pm/inventory/requisition' . $whParamSuffix);
+                    } else {
+                        $flowHref = null;
+                    }
+
+                    $closureTab = ($totals['low_stock_count'] === 0 && $expiryTotalAlert > 0) ? 'dispose' : 'autopr';
+                    $closureHref = ($canAutoPr || $canMatManage)
+                        ? publicUrl('pm/inventory/disposal?tab=' . $closureTab . ($selectedWhId ? '&warehouse_id=' . (int)$selectedWhId : ''))
+                        : $lowMatUrl;
+
+                    $auditHref = $canMatManage
+                        ? publicUrl('pm/inventory/count' . $whParamSuffix)
+                        : publicUrl('pm/inventory/ledger' . $whParamSuffix);
+
+                    $opsTiles = [
+                        [
+                            'icon'  => 'fa-solid fa-truck-ramp-box',
+                            'title' => 'รับวัสดุเข้าคลัง & แปลงแพ็ค',
+                            'sub'   => 'รอรับจากตรวจรับ ' . count($unpulledInspections) . ' · ร่างค้าง ' . (int)$totals['draft_receipt_count'] . ' ใบ',
+                            'href'  => $rcvHref,
+                        ],
+                        [
+                            'icon'  => 'fa-solid fa-right-left',
+                            'title' => 'เบิกจ่าย FEFO & โอนระหว่างคลัง',
+                            'sub'   => 'รออนุมัติ ' . (int)$totals['pending_req_approve'] . ' · รอจ่าย FEFO ' . (int)$totals['pending_req_issue'] . ' ใบ',
+                            'href'  => $flowHref,
+                        ],
+                        [
+                            'icon'  => 'fa-solid fa-wand-magic-sparkles',
+                            'title' => 'Auto-PR (จจ.) & ตัดจำหน่าย (จว.)',
+                            'sub'   => 'ใกล้หมด ' . (int)$totals['low_stock_count'] . ' · เตือนหมดอายุ/QC ' . (int)$expiryTotalAlert,
+                            'href'  => $closureHref,
+                        ],
+                        [
+                            'icon'  => 'fa-solid fa-clipboard-check',
+                            'title' => $canMatManage ? 'ตรวจนับสต็อก & บัญชีรายเดือน' : 'บัญชีวัสดุรายเดือน & สรุปงวด',
+                            'sub'   => 'Blind Count รายคลัง · สมุดคุมมูลค่าล็อต',
+                            'href'  => $auditHref,
+                        ],
+                    ];
+                    ?>
+                    <div class="inv-ops-grid">
+                        <?php foreach ($opsTiles as $tile):
+                            $tTag  = $tile['href'] !== null ? 'a' : 'div';
+                            $tAttr = $tile['href'] !== null ? (' href="' . h($tile['href']) . '"') : '';
+                        ?>
+                        <<?php echo $tTag . $tAttr; ?> class="inv-ops-item">
+                            <span class="inv-ops-avatar" aria-hidden="true">
+                                <i class="<?php echo h($tile['icon']); ?>"></i>
+                            </span>
+                            <div class="flex-1 min-w-0">
+                                <p class="text-xs font-semibold fl-t-strong truncate"><?php echo h($tile['title']); ?></p>
+                                <p class="text-xs fl-t-sub truncate pm-num mt-0.5"><?php echo h($tile['sub']); ?></p>
+                            </div>
+                            <i class="fa-solid fa-arrow-right inv-ne-arrow fl-t-sub flex-shrink-0" aria-hidden="true"></i>
+                        </<?php echo $tTag; ?>>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
 
-    <!-- ============= ACTION WORKSPACE TABS (งานค้าง / ใกล้หมด / ใกล้หมดอายุ & Lot QC / รับเข้าล่าสุด) ============= -->
-    <section class="fl-box" id="hubWorkspaceSection">
+    <!-- ============= SECTION 2: SECONDARY WORKFLOW SHORTCUTS ============= -->
+    <section aria-label="ทางลัดงานคลังวัสดุเพิ่มเติม">
+        <div class="inv-quick-strip">
+            <?php if ($canReqCreate): ?>
+            <a href="<?php echo h(publicUrl('pm/inventory/requisition' . $whParamSuffix)); ?>" class="inv-quick-card">
+                <span class="inv-ops-avatar"><i class="fa-solid fa-file-export"></i></span>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-semibold fl-t-strong truncate">สร้างใบขอเบิกวัสดุ</p>
+                    <p class="text-[11px] fl-t-sub truncate">เบิกวัสดุจากคลังใหญ่เข้าแผนก</p>
+                </div>
+                <i class="fa-solid fa-arrow-right inv-ne-arrow fl-t-sub" aria-hidden="true"></i>
+            </a>
+            <?php endif; ?>
+
+            <?php if ($canTransfer): ?>
+            <a href="<?php echo h(publicUrl('pm/inventory/transfer' . ($selectedWhId ? '?from_warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="inv-quick-card">
+                <span class="inv-ops-avatar"><i class="fa-solid fa-truck-fast"></i></span>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-semibold fl-t-strong truncate">โอนเติมคลังย่อย &amp; รพ.สต.</p>
+                    <p class="text-[11px] fl-t-sub truncate">โอนย้ายแบบสืบทอดล็อตและวันหมดอายุ</p>
+                </div>
+                <i class="fa-solid fa-arrow-right inv-ne-arrow fl-t-sub" aria-hidden="true"></i>
+            </a>
+            <?php endif; ?>
+
+            <?php if ($canReceiveCreate): ?>
+            <a href="<?php echo h(publicUrl('pm/inventory/return' . $whParamSuffix)); ?>" class="inv-quick-card">
+                <span class="inv-ops-avatar"><i class="fa-solid fa-rotate-left"></i></span>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-semibold fl-t-strong truncate">คืนวัสดุ &amp; ยืม-คืนเวชภัณฑ์ CUP</p>
+                    <p class="text-[11px] fl-t-sub truncate">รับคืนเข้าล็อตเดิมหรือแยกกักกัน QC</p>
+                </div>
+                <i class="fa-solid fa-arrow-right inv-ne-arrow fl-t-sub" aria-hidden="true"></i>
+            </a>
+            <?php endif; ?>
+
+            <a href="<?php echo h(publicUrl('pm/inventory/ledger' . $whParamSuffix)); ?>" class="inv-quick-card">
+                <span class="inv-ops-avatar"><i class="fa-solid fa-book"></i></span>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-semibold fl-t-strong truncate">สมุดบัญชีวัสดุ &amp; ปิดงวด</p>
+                    <p class="text-[11px] fl-t-sub truncate">รายงานรับ-จ่าย-คงเหลือ ส่งออก CSV</p>
+                </div>
+                <i class="fa-solid fa-arrow-right inv-ne-arrow fl-t-sub" aria-hidden="true"></i>
+            </a>
+        </div>
+    </section>
+
+    <!-- ============= SECTION 3: ACTION WORKSPACE TABS (งานค้าง / ใกล้หมด / ใกล้หมดอายุ & Lot QC / รับเข้าล่าสุด) ============= -->
+    <section class="fl-box" id="hubWorkspaceSection" style="border-radius: 20px; overflow: hidden;">
         <div class="fl-box-head">
             <div class="fl-tabs" style="margin-bottom: 0;" role="tablist">
-                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'tasks' ? 'fl-on' : ''; ?>" data-tab="tasks" onclick="hubSwitchTab('tasks')">
+                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'tasks' ? 'fl-on' : ''; ?>" data-tab="tasks" onclick="hubSwitchTab('tasks', false)">
                     <i class="fa-solid fa-inbox"></i>
                     งานรอดำเนินการ (<span class="pm-num"><?php echo number_format($pendingTaskCount); ?></span>)
                 </button>
-                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'low' ? 'fl-on' : ''; ?>" data-tab="low" onclick="hubSwitchTab('low')">
+                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'low' ? 'fl-on' : ''; ?>" data-tab="low" onclick="hubSwitchTab('low', false)">
                     <i class="fa-solid fa-triangle-exclamation"></i>
                     วัสดุใกล้หมด (<span class="pm-num"><?php echo number_format($totals['low_stock_count']); ?></span>)
                 </button>
-                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'expiry' ? 'fl-on' : ''; ?>" data-tab="expiry" onclick="hubSwitchTab('expiry')">
+                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'expiry' ? 'fl-on' : ''; ?>" data-tab="expiry" onclick="hubSwitchTab('expiry', false)">
                     <i class="fa-solid fa-flask-vial"></i>
                     ใกล้หมดอายุ &amp; กักกันรอ QC (<span class="pm-num"><?php echo number_format($expiryTotalAlert); ?></span>)
                 </button>
-                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'recent' ? 'fl-on' : ''; ?>" data-tab="recent" onclick="hubSwitchTab('recent')">
+                <button type="button" class="hub-tab-btn <?php echo $initialTab === 'recent' ? 'fl-on' : ''; ?>" data-tab="recent" onclick="hubSwitchTab('recent', false)">
                     <i class="fa-solid fa-truck-ramp-box"></i>
                     ใบรับเข้าล่าสุด (<span class="pm-num"><?php echo count($queues['recent_receipts']); ?></span>)
                 </button>
             </div>
         </div>
 
-        <!-- TAB 1: งานรอดำเนินการ (ใบตรวจรับรอดึงรับเข้า + ร่างใบรับเข้า + ใบเบิกรออนุมัติ/รอจ่าย) -->
+        <!-- TAB 1: งานรอดำเนินการ -->
         <div id="hubTab-tasks" class="hub-tab-panel <?php echo $initialTab === 'tasks' ? '' : 'hidden'; ?>">
             <?php if (empty($unpulledInspections) && empty($queues['draft_receipts']) && empty($queues['pending_requisitions'])): ?>
                 <div class="fl-empty">
                     <i class="fa-solid fa-circle-check"></i>
                     <b>ไม่มีงานค้างในขณะนี้</b>
-                    <p>ใบตรวจรับ ใบร่างรับเข้า และใบเบิกในขอบเขตที่เลือกได้รับการดำเนินการครบถ้วนแล้ว</p>
+                    <p>ใบตรวจรับ ใบร่างรับเข้า และใบเบิกในขอบเขตคลังที่เลือกได้รับการดำเนินการครบถ้วนแล้ว</p>
                 </div>
             <?php else: ?>
                 <div class="fl-box-body space-y-6">
@@ -733,7 +1442,7 @@ include __DIR__ . '/../../../src/header.php';
             <?php endif; ?>
         </div>
 
-        <!-- TAB 2: วัสดุใกล้หมด (เรียงตามความสำคัญ VEN V -> E -> N) -->
+        <!-- TAB 2: วัสดุใกล้หมด (เรียงตามความสำคัญ VEN V / E / N) -->
         <div id="hubTab-low" class="hub-tab-panel <?php echo $initialTab === 'low' ? '' : 'hidden'; ?>">
             <?php if (empty($queues['low_stock'])): ?>
                 <div class="fl-empty">
@@ -743,9 +1452,9 @@ include __DIR__ . '/../../../src/header.php';
                 </div>
             <?php else: ?>
                 <div class="px-5 py-3 border-b fl-bd flex flex-wrap items-center justify-between gap-2 fl-bg-sunken">
-                    <span class="text-xs fl-t-sub">เรียงลำดับความสำคัญตามกลุ่ม VEN (Vital -> Essential -> Non-Essential) และยอดคงเหลือต่ำสุด</span>
+                    <span class="text-xs fl-t-sub">เรียงลำดับความสำคัญตามกลุ่ม VEN (Vital / Essential / Non-Essential) และยอดคงเหลือต่ำสุด</span>
                     <div class="flex flex-wrap items-center gap-2">
-                        <?php if (can('procurement.request.create') || can('inventory.material.manage')): ?>
+                        <?php if ($canAutoPr): ?>
                         <a href="<?php echo h(publicUrl('pm/inventory/disposal?tab=autopr' . ($selectedWhId ? '&warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-primary cc-btn-sm">
                             <i class="fa-solid fa-wand-magic-sparkles"></i> สร้างร่างใบขอซื้ออัตโนมัติ (Auto-PR จจ.)
                         </a>
@@ -755,7 +1464,7 @@ include __DIR__ . '/../../../src/header.php';
                             <i class="fa-solid fa-file-circle-plus"></i> สร้างรายงานขอซื้อเอง
                         </a>
                         <?php endif; ?>
-                        <a href="<?php echo h(publicUrl('pm/inventory/materials?low_stock=1' . ($selectedWhId ? '&switch_wh=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
+                        <a href="<?php echo h($lowMatUrl); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
                             ดูทั้งหมด (<?php echo number_format($totals['low_stock_count']); ?>) <i class="fa-solid fa-arrow-right"></i>
                         </a>
                     </div>
@@ -896,17 +1605,17 @@ include __DIR__ . '/../../../src/header.php';
 
                     <?php if (!empty($queues['expiring_lots'])): ?>
                     <div>
-                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                        <h4 class="text-sm font-bold fl-t-strong flex items-center gap-2">
-                            <i class="fa-solid fa-calendar-xmark" style="color: var(--warn-soft-ink);"></i>
-                            ล็อตหมดอายุ / ใกล้หมดอายุตามเกณฑ์เตือนของแต่ละคลัง (<?php echo count($queues['expiring_lots']); ?> ล็อต)
-                        </h4>
-                        <?php if (can('inventory.material.manage')): ?>
-                        <a href="<?php echo h(publicUrl('pm/inventory/disposal?tab=dispose' . ($selectedWhId ? '&warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
-                            <i class="fa-solid fa-trash-can-arrow-up"></i> ขอตัดจำหน่ายวัสดุเสื่อมสภาพ (จว.)
-                        </a>
-                        <?php endif; ?>
-                    </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <h4 class="text-sm font-bold fl-t-strong flex items-center gap-2">
+                                <i class="fa-solid fa-calendar-xmark" style="color: var(--warn-soft-ink);"></i>
+                                ล็อตหมดอายุ / ใกล้หมดอายุตามเกณฑ์เตือนของแต่ละคลัง (<?php echo count($queues['expiring_lots']); ?> ล็อต)
+                            </h4>
+                            <?php if ($canMatManage): ?>
+                            <a href="<?php echo h(publicUrl('pm/inventory/disposal?tab=dispose' . ($selectedWhId ? '&warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="cc-btn cc-btn-ghost cc-btn-sm">
+                                <i class="fa-solid fa-trash-can-arrow-up"></i> ขอตัดจำหน่ายวัสดุเสื่อมสภาพ (จว.)
+                            </a>
+                            <?php endif; ?>
+                        </div>
                         <div class="fl-table-wrap rounded-xl border fl-bd">
                             <table class="fl-table min-w-[760px]">
                                 <thead>
@@ -1010,93 +1719,9 @@ include __DIR__ . '/../../../src/header.php';
         </div>
     </section>
 
-    <!-- ============= ทางลัดงานคลังวัสดุครบวงจร ============= -->
-    <section class="fl-box">
-        <div class="fl-box-head">
-            <h3><i class="fa-solid fa-compass fl-t-brand"></i> ทางลัดงานคลังวัสดุครบวงจร</h3>
-        </div>
-        <div class="fl-box-body">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <a href="<?php echo h(publicUrl('pm/inventory/materials' . ($selectedWhId ? '?switch_wh=' . (int)$selectedWhId : ''))); ?>" class="fl-kpi fl-tone-brand">
-                    <span class="fl-tile"><i class="fa-solid fa-clipboard-list"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">ทะเบียนวัสดุ &amp; ล็อต</span>
-                        <em>จัดการวัสดุ หน่วยบรรจุ โปรไฟล์ยา/Lab และพิมพ์ QR</em>
-                    </span>
-                </a>
-                <?php if (can('inventory.receipt.create')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/receive' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-ok">
-                    <span class="fl-tile"><i class="fa-solid fa-truck-ramp-box"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">บันทึกใบรับเข้าคลัง</span>
-                        <em>รับของ แปลงหน่วยแพ็ค ดึงใบตรวจรับ และบันทึกร่าง</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.requisition.issue|inventory.requisition.create')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/transfer' . ($selectedWhId ? '?from_warehouse_id=' . (int)$selectedWhId : ''))); ?>" class="fl-kpi fl-tone-info">
-                    <span class="fl-tile"><i class="fa-solid fa-right-left"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">โอนวัสดุระหว่างคลัง</span>
-                        <em>โอนคลังใหญ่ไปคลังย่อย / รพ.สต. เครือข่ายแบบคงล็อต FEFO</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.requisition.create')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/requisition' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-info">
-                    <span class="fl-tile"><i class="fa-solid fa-file-export"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">ขอเบิกวัสดุ</span>
-                        <em>เลือกคลังปลายทาง สร้างใบเบิก และติดตามสถานะ</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.requisition.approve')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/requisition_approve' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-warn">
-                    <span class="fl-tile"><i class="fa-solid fa-stamp"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">อนุมัติใบเบิกวัสดุ</span>
-                        <em>เทียบยอดคงเหลือคลังและปรับจำนวนอนุมัติรายบรรทัด</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.requisition.issue')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/requisition_issue' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-ok">
-                    <span class="fl-tile"><i class="fa-solid fa-dolly"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">จ่ายวัสดุตามใบเบิก</span>
-                        <em>ตัดจ่ายแบบ FEFO พิมพ์ใบจัดของ และรองรับจ่ายบางส่วน</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.receipt.create')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/return' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-info">
-                    <span class="fl-tile"><i class="fa-solid fa-rotate-left"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">คืนวัสดุเข้าคลัง</span>
-                        <em>คัดแยกสภาพของดีเข้าล็อตเดิม หรือแยกกักกันรอตรวจ</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <?php if (can('inventory.material.manage')): ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/count' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-warn">
-                    <span class="fl-tile"><i class="fa-solid fa-clipboard-check"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">ตรวจนับสต็อก</span>
-                        <em>ตรวจนับรายคลัง โหมดปิดยอดระบบ (Blind Count) และสแกนกล้อง</em>
-                    </span>
-                </a>
-                <?php endif; ?>
-                <a href="<?php echo h(publicUrl('pm/inventory/ledger' . $whParamSuffix)); ?>" class="fl-kpi fl-tone-brand">
-                    <span class="fl-tile"><i class="fa-solid fa-book"></i></span>
-                    <span class="fl-kpi-body">
-                        <span class="text-sm font-bold fl-t-strong">บัญชีวัสดุรายเดือน</span>
-                        <em>สรุปยอดและมูลค่ารายคลัง ส่งออก CSV และปิดงวดบัญชี</em>
-                    </span>
-                </a>
-            </div>
-        </div>
-    </section>
+    <p class="text-xs fl-t-sub text-center pt-3 border-t fl-bd pm-num">
+        ศูนย์บัญชาการคลังวัสดุหลายคลัง · ข้อมูล ณ <?php echo h(thaiDate(date('Y-m-d H:i:s'), true)); ?>
+    </p>
 </div>
 
 <!-- ============= MODAL บันทึกผลตรวจคุณภาพล็อต (ISO 15189 Lot QC) ============= -->
@@ -1140,28 +1765,24 @@ include __DIR__ . '/../../../src/header.php';
     </form>
 </dialog>
 
+<?php
+$chartJsAbs = __DIR__ . '/../../assets/js/chart.umd.min.js';
+$chartJsVer = file_exists($chartJsAbs) ? (string)filemtime($chartJsAbs) : '1';
+?>
+<script src="<?php echo h(publicUrl('assets/js/chart.umd.min.js') . '?v=' . $chartJsVer); ?>"></script>
 <script>
-function hubSwitchKind(kind) {
-    var mainGrp = document.getElementById('hubCardGroup-main');
-    var subGrp  = document.getElementById('hubCardGroup-sub');
-    var mainBtn = document.getElementById('hubKindMainBtn');
-    var subBtn  = document.getElementById('hubKindSubBtn');
-    if (mainGrp) mainGrp.classList.toggle('hidden', kind !== 'main');
-    if (subGrp)  subGrp.classList.toggle('hidden', kind !== 'sub');
-    if (mainBtn) mainBtn.classList.toggle('fl-on', kind === 'main');
-    if (subBtn)  subBtn.classList.toggle('fl-on', kind === 'sub');
-}
-
-function hubSwitchTab(tabKey) {
+function hubSwitchTab(tabKey, doScroll) {
     document.querySelectorAll('.hub-tab-btn').forEach(function (btn) {
         btn.classList.toggle('fl-on', btn.getAttribute('data-tab') === tabKey);
     });
     document.querySelectorAll('.hub-tab-panel').forEach(function (panel) {
         panel.classList.toggle('hidden', panel.id !== ('hubTab-' + tabKey));
     });
-    var sec = document.getElementById('hubWorkspaceSection');
-    if (sec && window.event && window.event.currentTarget && window.event.currentTarget.classList.contains('fl-kpi')) {
-        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (doScroll) {
+        var sec = document.getElementById('hubWorkspaceSection');
+        if (sec) {
+            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
     }
 }
 
@@ -1177,15 +1798,549 @@ function hubOpenQcModal(btn, defaultDecision) {
 }
 
 (function () {
-    var searchEl = document.getElementById('hubWhSearch');
-    if (!searchEl) return;
-    searchEl.addEventListener('input', function () {
-        var q = searchEl.value.trim().toLowerCase();
-        document.querySelectorAll('.wh-card[data-wh-search]').forEach(function (card) {
-            var match = (q === '') || (card.getAttribute('data-wh-search').indexOf(q) !== -1);
-            card.style.display = match ? '' : 'none';
+    var rawWarehouses = <?php echo json_encode($whBentoJs, JSON_UNESCAPED_UNICODE); ?>;
+    var baseHubUrl    = <?php echo json_encode(publicUrl('pm/inventory/index'), JSON_UNESCAPED_UNICODE); ?>;
+    var selectedWhId  = <?php echo $selectedWhId !== null ? (int)$selectedWhId : 'null'; ?>;
+    if (!rawWarehouses.length) return;
+
+    // ตั้งตัวชี้วัดเริ่มต้น: ถ้ามูลค่ารวมเป็น 0 ให้เริ่มที่จำนวนรายการวัสดุ (หรือ % สต็อกพร้อมจ่าย) เพื่อไม่ให้กราฟเริ่มต้นว่างเปล่า
+    var totalStockValAll = rawWarehouses.reduce(function (s, w) { return s + Number(w.stock_value || 0); }, 0);
+    var totalSkuAll      = rawWarehouses.reduce(function (s, w) { return s + Number(w.sku_count || 0); }, 0);
+    var activeMetric     = totalStockValAll > 0 ? 'stock_value' : (totalSkuAll > 0 ? 'sku_count' : 'health_pct');
+
+    var metricSelInit = document.getElementById('hubChartMetric');
+    if (metricSelInit) {
+        metricSelInit.value = activeMetric;
+    }
+
+    var activeKindKey = 'all';
+    var activeSortKey = 'value_desc';
+    var activeWhId    = selectedWhId || 0;
+    var visibleItems  = rawWarehouses.slice();
+    var whChart       = null;
+
+    function escHtml(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function fmtCompactMoney(v) {
+        var n = Number(v || 0);
+        if (n >= 1000000) return (n / 1000000).toFixed(2) + 'M';
+        if (n >= 10000) return Math.round(n).toLocaleString();
+        return n.toLocaleString(undefined, { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+    }
+
+    function parseRgbTuple(colorStr) {
+        var s = String(colorStr || '').trim();
+        var hex6 = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+        if (hex6) {
+            return [parseInt(hex6[1], 16), parseInt(hex6[2], 16), parseInt(hex6[3], 16)];
+        }
+        var hex3 = s.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+        if (hex3) {
+            return [parseInt(hex3[1] + hex3[1], 16), parseInt(hex3[2] + hex3[2], 16), parseInt(hex3[3] + hex3[3], 16)];
+        }
+        var rgbm = s.match(/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i);
+        if (rgbm) {
+            return [parseInt(rgbm[1], 10), parseInt(rgbm[2], 10), parseInt(rgbm[3], 10)];
+        }
+        return [20, 98, 107];
+    }
+
+    function toRgba(rgb, alpha) {
+        return 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + alpha + ')';
+    }
+
+    function readThemeTokens() {
+        var isDark = document.documentElement.classList.contains('dark');
+        var cs = getComputedStyle(document.documentElement);
+        var accent  = (cs.getPropertyValue('--from')       || (isDark ? '#7EC4C8' : '#14626B')).trim();
+        var accent2 = (cs.getPropertyValue('--to')         || (isDark ? '#88BBAE' : '#2B6E63')).trim();
+        var strong  = (cs.getPropertyValue('--ink-strong') || (isDark ? '#F2FAFA' : '#08292E')).trim();
+        var subtle  = (cs.getPropertyValue('--ink-subtle') || (isDark ? '#82A7AB' : '#5D7B82')).trim();
+        var border  = (cs.getPropertyValue('--border')     || (isDark ? '#21464F' : '#D5E6E8')).trim();
+        var surface = (cs.getPropertyValue('--surface')    || (isDark ? '#0E2227' : '#FFFFFF')).trim();
+        return {
+            isDark:     isDark,
+            accent:     accent,
+            accent2:    accent2,
+            accentRgb:  parseRgbTuple(accent),
+            accent2Rgb: parseRgbTuple(accent2),
+            borderRgb:  parseRgbTuple(border),
+            inkStrong:  strong,
+            inkSubtle:  subtle,
+            surface:    surface
+        };
+    }
+
+    function getMetricValue(item) {
+        if (activeMetric === 'sku_count') return Number(item.sku_count || 0);
+        if (activeMetric === 'health_pct') return Number(item.health_pct || 0);
+        if (activeMetric === 'alert_count') return Number(item.alert_count || 0);
+        return Number(item.stock_value || 0);
+    }
+
+    function formatCalloutText(val) {
+        if (activeMetric === 'sku_count') return Number(val).toLocaleString() + ' รายการ';
+        if (activeMetric === 'health_pct') return Number(val).toFixed(1) + '% พร้อมจ่าย';
+        if (activeMetric === 'alert_count') return Number(val).toLocaleString() + ' แจ้งเตือน';
+        return fmtCompactMoney(val) + ' บาท';
+    }
+
+    function pickPeakWhId() {
+        if (!visibleItems.length) return 0;
+        if (selectedWhId && visibleItems.some(function (w) { return w.id === selectedWhId; })) {
+            return selectedWhId;
+        }
+        var best = visibleItems[0];
+        var bestVal = getMetricValue(best);
+        for (var i = 1; i < visibleItems.length; i++) {
+            var v = getMetricValue(visibleItems[i]);
+            if (v > bestVal) {
+                bestVal = v;
+                best = visibleItems[i];
+            }
+        }
+        return best.id;
+    }
+
+    function filterAndSortItems() {
+        visibleItems = rawWarehouses.filter(function (w) {
+            if (activeKindKey === 'main') return w.kind === 'main';
+            if (activeKindKey === 'sub') return w.kind === 'sub';
+            if (activeKindKey === 'alerts') return w.alert_count > 0;
+            return true;
+        });
+
+        visibleItems.sort(function (a, b) {
+            if (activeSortKey === 'sku_desc') {
+                if (b.sku_count !== a.sku_count) return b.sku_count - a.sku_count;
+                return b.stock_value - a.stock_value;
+            }
+            if (activeSortKey === 'alert_desc') {
+                if (b.alert_count !== a.alert_count) return b.alert_count - a.alert_count;
+                return b.stock_value - a.stock_value;
+            }
+            if (b.stock_value !== a.stock_value) return b.stock_value - a.stock_value;
+            return b.sku_count - a.sku_count;
+        });
+
+        if (!activeWhId || !visibleItems.some(function (x) { return x.id === activeWhId; })) {
+            activeWhId = pickPeakWhId();
+        }
+    }
+
+    function buildSwitchUrl(item) {
+        if (selectedWhId && selectedWhId === item.id) {
+            return baseHubUrl + '?switch_wh=all';
+        }
+        return baseHubUrl + '?switch_wh=' + encodeURIComponent(item.id);
+    }
+
+    function describeWhStatus(item) {
+        if (selectedWhId && selectedWhId === item.id) {
+            return { text: 'กำลังดูคลังนี้', cls: 'is-soft' };
+        }
+        if (item.alert_count === 0) {
+            return { text: 'ปกติ · ' + item.sku_count + ' SKU', cls: 'is-soft' };
+        }
+        return { text: 'เตือน/งาน ' + item.alert_count, cls: 'is-quiet' };
+    }
+
+    function renderWarehouseRows() {
+        var wrap = document.getElementById('hubWhRows');
+        if (!wrap) return;
+        var colLbl = document.getElementById('hubColValueLabel');
+        if (colLbl) {
+            colLbl.textContent = activeMetric === 'sku_count' ? 'รายการ' : (activeMetric === 'alert_count' ? 'แจ้งเตือน' : 'มูลค่า (บ.)');
+        }
+
+        if (!visibleItems.length) {
+            wrap.innerHTML = '<div class="py-10 text-center text-xs fl-t-sub">ไม่พบคลังวัสดุในตัวกรองที่เลือก</div>';
+            return;
+        }
+
+        wrap.innerHTML = visibleItems.map(function (item) {
+            var hPct  = Math.round(item.health_pct);
+            var badge = describeWhStatus(item);
+            var isAct = (item.id === activeWhId);
+            var colValText = activeMetric === 'sku_count'
+                ? item.sku_count.toLocaleString()
+                : (activeMetric === 'alert_count' ? item.alert_count.toLocaleString() : fmtCompactMoney(item.stock_value));
+
+            return '<a href="' + escHtml(buildSwitchUrl(item)) + '" class="inv-wh-row' + (isAct ? ' is-active' : '') + '" data-wh-id="' + item.id + '" title="' + escHtml(item.code + ' — ' + item.name + ' (' + item.profile_label + ')') + '">'
+                + '<div class="flex items-center gap-2.5 min-w-0">'
+                +   '<span class="inv-wh-icon" aria-hidden="true"><i class="' + escHtml(item.icon) + '"></i></span>'
+                +   '<div class="min-w-0">'
+                +     '<div class="text-xs font-semibold fl-t-strong truncate">' + escHtml(item.name) + '</div>'
+                +     '<div class="text-[11px] fl-t-sub truncate pm-num">' + escHtml(item.code) + ' · ' + escHtml(item.profile_label) + '</div>'
+                +   '</div>'
+                + '</div>'
+                + '<div class="inv-col-ready flex items-center gap-2 pm-num">'
+                +   '<span class="inv-slim-track" aria-hidden="true"><span class="inv-slim-fill" style="display:block;width:' + Math.max(4, Math.min(100, hPct)) + '%"></span></span>'
+                +   '<span class="text-xs fl-t-sub">' + hPct + '%</span>'
+                + '</div>'
+                + '<div class="text-right text-xs font-bold fl-t-strong pm-num">' + escHtml(colValText) + '</div>'
+                + '<div class="text-right"><span class="inv-state-pill ' + badge.cls + ' pm-num">' + escHtml(badge.text) + '</span></div>'
+                + '</a>';
+        }).join('');
+
+        wrap.querySelectorAll('.inv-wh-row').forEach(function (row) {
+            row.addEventListener('mouseenter', function () {
+                var wid = parseInt(row.getAttribute('data-wh-id') || '0', 10);
+                setActiveWarehouseRow(wid);
+            });
+        });
+    }
+
+    function syncRowHighlightOnly() {
+        var wrap = document.getElementById('hubWhRows');
+        if (!wrap) return;
+        wrap.querySelectorAll('.inv-wh-row').forEach(function (row) {
+            var wid = parseInt(row.getAttribute('data-wh-id') || '0', 10);
+            row.classList.toggle('is-active', wid === activeWhId);
+        });
+    }
+
+    function setActiveWarehouseRow(wid) {
+        if (!wid || wid === activeWhId) return;
+        activeWhId = wid;
+        syncRowHighlightOnly();
+        if (whChart) {
+            whChart.update('none');
+        }
+    }
+
+    function updateChartCaption() {
+        var cap = document.getElementById('hubChartCaption');
+        if (!cap) return;
+        var countWh = visibleItems.length;
+        if (activeMetric === 'sku_count') {
+            var sumSku = visibleItems.reduce(function (s, x) { return s + x.sku_count; }, 0);
+            cap.textContent = 'จำนวนรายการวัสดุแยกตามคลัง (' + countWh + ' คลัง) · รวม ' + sumSku.toLocaleString() + ' รายการ';
+        } else if (activeMetric === 'health_pct') {
+            var avgH = countWh > 0 ? (visibleItems.reduce(function (s, x) { return s + x.health_pct; }, 0) / countWh) : 100;
+            cap.textContent = 'อัตราความพร้อมสต็อกเหนือจุดสั่งซื้อ · เฉลี่ย ' + avgH.toFixed(1) + '%';
+        } else if (activeMetric === 'alert_count') {
+            var sumAlert = visibleItems.reduce(function (s, x) { return s + x.alert_count; }, 0);
+            cap.textContent = 'รายการเฝ้าระวังและงานค้างรวม ' + sumAlert.toLocaleString() + ' รายการ';
+        } else {
+            var sumVal = visibleItems.reduce(function (s, x) { return s + x.stock_value; }, 0);
+            cap.textContent = 'มูลค่าล็อตคงเหลือจริง (' + countWh + ' คลัง) · รวม ' + sumVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท';
+        }
+    }
+
+    // Floating Pill Callout Badge above Active/Peak Bar (synced with dashboard.php)
+    var floatingCalloutPlugin = {
+        id: 'hubFloatingCallout',
+        afterDatasetsDraw: function (chart) {
+            if (!visibleItems.length) return;
+            var sumValues = visibleItems.reduce(function (s, x) { return s + getMetricValue(x); }, 0);
+            if (sumValues <= 0) return;
+
+            var idx = visibleItems.findIndex(function (x) { return x.id === activeWhId; });
+            if (idx < 0) idx = 0;
+            var meta = chart.getDatasetMeta(0);
+            if (!meta || !meta.data || !meta.data[idx]) return;
+
+            var bar  = meta.data[idx];
+            var item = visibleItems[idx];
+            if (!item) return;
+
+            var text = formatCalloutText(getMetricValue(item));
+            var tk   = readThemeTokens();
+            var ctx  = chart.ctx;
+            var area = chart.chartArea;
+            ctx.save();
+
+            ctx.font = '600 11.5px "IBM Plex Sans Thai", "Inter", system-ui, sans-serif';
+            var textW  = ctx.measureText(text).width;
+            var padX   = 12;
+            var pillW  = Math.ceil(textW + padX * 2);
+            var pillH  = 26;
+            var radius = 13;
+            var triH   = 5;
+
+            var tipX       = bar.x;
+            var pillBottom = Math.max(area.top + pillH + 2, bar.y - 9);
+            var pillTop    = pillBottom - pillH;
+            var halfW      = pillW / 2;
+            var centerX    = Math.max(area.left + halfW + 2, Math.min(area.right - halfW - 2, tipX));
+            var leftX      = centerX - halfW;
+
+            var pillBg  = tk.isDark ? '#FFFFFF' : tk.inkStrong;
+            var pillInk = tk.isDark ? '#071417' : '#FFFFFF';
+
+            ctx.shadowColor = tk.isDark ? 'rgba(0, 0, 0, 0.36)' : 'rgba(8, 41, 46, 0.22)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 4;
+            ctx.fillStyle = pillBg;
+
+            ctx.beginPath();
+            ctx.moveTo(leftX + radius, pillTop);
+            ctx.lineTo(leftX + pillW - radius, pillTop);
+            ctx.quadraticCurveTo(leftX + pillW, pillTop, leftX + pillW, pillTop + radius);
+            ctx.lineTo(leftX + pillW, pillBottom - radius);
+            ctx.quadraticCurveTo(leftX + pillW, pillBottom, leftX + pillW - radius, pillBottom);
+
+            var triCenter = Math.max(leftX + radius + 5, Math.min(leftX + pillW - radius - 5, tipX));
+            ctx.lineTo(triCenter + 5, pillBottom);
+            ctx.lineTo(tipX, pillBottom + triH);
+            ctx.lineTo(triCenter - 5, pillBottom);
+
+            ctx.lineTo(leftX + radius, pillBottom);
+            ctx.quadraticCurveTo(leftX, pillBottom, leftX, pillBottom - radius);
+            ctx.lineTo(leftX, pillTop + radius);
+            ctx.quadraticCurveTo(leftX, pillTop, leftX + radius, pillTop);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+            ctx.fillStyle = pillInk;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, centerX, pillTop + (pillH / 2) + 0.5);
+            ctx.restore();
+        }
+    };
+
+    function makeBarFill(context) {
+        var chart    = context.chart;
+        var area     = chart.chartArea;
+        var tk       = readThemeTokens();
+        var item     = visibleItems[context.dataIndex];
+        var isActive = item && item.id === activeWhId;
+
+        if (!area) {
+            return isActive ? (tk.isDark ? '#FFFFFF' : tk.accent) : toRgba(tk.accentRgb, 0.36);
+        }
+
+        var grad = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+        if (isActive) {
+            if (tk.isDark) {
+                grad.addColorStop(0, '#FFFFFF');
+                grad.addColorStop(1, 'rgba(255, 255, 255, 0.90)');
+            } else {
+                grad.addColorStop(0, tk.accent);
+                grad.addColorStop(1, toRgba(tk.accent2Rgb, 0.88));
+            }
+            return grad;
+        }
+
+        if (tk.isDark) {
+            grad.addColorStop(0, toRgba(tk.accentRgb, 0.54));
+            grad.addColorStop(1, toRgba(tk.accentRgb, 0.16));
+        } else {
+            grad.addColorStop(0, toRgba(tk.accentRgb, 0.42));
+            grad.addColorStop(1, toRgba(tk.accentRgb, 0.13));
+        }
+        return grad;
+    }
+
+    function syncEmptyOverlay(values) {
+        var overlay = document.getElementById('hubChartEmptyOverlay');
+        var canvas  = document.getElementById('hubWarehouseChart');
+        if (!overlay || !canvas) return false;
+        var sum = values.reduce(function (s, v) { return s + Number(v || 0); }, 0);
+        var isEmpty = (!visibleItems.length || sum <= 0);
+        overlay.classList.toggle('hidden', !isEmpty);
+        canvas.style.visibility = isEmpty ? 'hidden' : 'visible';
+        return isEmpty;
+    }
+
+    function buildOrUpdateChart() {
+        var canvas = document.getElementById('hubWarehouseChart');
+        if (!canvas || typeof Chart === 'undefined') return;
+        var tk     = readThemeTokens();
+        var labels = visibleItems.map(function (x) { return x.short_label; });
+        var values = visibleItems.map(getMetricValue);
+
+        updateChartCaption();
+        syncEmptyOverlay(values);
+
+        if (whChart) {
+            whChart.data.labels = labels;
+            whChart.data.datasets[0].data = values;
+            whChart.data.datasets[0].backgroundColor = makeBarFill;
+            whChart.options.scales.x.ticks.color = tk.inkSubtle;
+            whChart.options.scales.y.ticks.color = tk.inkSubtle;
+            whChart.options.scales.y.grid.color = toRgba(tk.borderRgb, tk.isDark ? 0.36 : 0.55);
+            whChart.options.scales.y.max = activeMetric === 'health_pct' ? 100 : undefined;
+            whChart.options.plugins.tooltip.backgroundColor = tk.isDark ? 'rgba(7, 20, 23, 0.95)' : 'rgba(8, 41, 46, 0.95)';
+            whChart.update();
+            return;
+        }
+
+        whChart = new Chart(canvas, {
+            type: 'bar',
+            plugins: [floatingCalloutPlugin],
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: values,
+                    backgroundColor: makeBarFill,
+                    borderRadius: { topLeft: 8, topRight: 8, bottomLeft: 2, bottomRight: 2 },
+                    borderSkipped: false,
+                    barPercentage: 0.68,
+                    categoryPercentage: 0.80,
+                    maxBarThickness: 32
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: {
+                    padding: { top: 40, right: 6, left: 2, bottom: 0 }
+                },
+                interaction: { mode: 'index', intersect: false },
+                onHover: function (evt, elements) {
+                    if (evt && evt.native && evt.native.target) {
+                        evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                    }
+                    if (elements.length) {
+                        var hit = visibleItems[elements[0].index];
+                        if (hit) setActiveWarehouseRow(hit.id);
+                    }
+                },
+                onClick: function (evt, elements) {
+                    if (!elements.length) return;
+                    var item = visibleItems[elements[0].index];
+                    if (item) {
+                        window.location.href = buildSwitchUrl(item);
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: tk.isDark ? 'rgba(7, 20, 23, 0.95)' : 'rgba(8, 41, 46, 0.95)',
+                        titleColor: '#F8FAFC',
+                        bodyColor: '#E2E8F0',
+                        footerColor: '#9ED6C8',
+                        padding: 11,
+                        cornerRadius: 11,
+                        displayColors: false,
+                        callbacks: {
+                            title: function (ctx) {
+                                var it = visibleItems[ctx[0].dataIndex];
+                                return it ? (it.code + ' — ' + it.name) : ctx[0].label;
+                            },
+                            label: function (ctx) {
+                                var it = visibleItems[ctx.dataIndex];
+                                if (!it) return '';
+                                return [
+                                    'มูลค่าคงคลัง: ' + it.stock_value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท',
+                                    'รายการวัสดุ: ' + it.sku_count.toLocaleString() + ' รายการ (พร้อมจ่าย ' + it.health_pct + '%)',
+                                    'ใกล้หมด ' + it.low_stock + ' · ใกล้หมดอายุ ' + it.expiry_alert + ' · รอ QC ' + it.quarantine + ' · งานค้าง ' + it.task_count
+                                ];
+                            },
+                            footer: function (ctx) {
+                                var it = visibleItems[ctx[0].dataIndex];
+                                if (!it) return '';
+                                return (selectedWhId === it.id) ? 'คลิกเพื่อกลับไปดูภาพรวมทุกคลัง' : 'คลิกแท่งกราฟเพื่อเจาะลึกคลังนี้';
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        border: { display: false },
+                        ticks: {
+                            color: tk.inkSubtle,
+                            autoSkip: false,
+                            maxRotation: 30,
+                            minRotation: 0,
+                            font: { size: 11, weight: '500' }
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        max: activeMetric === 'health_pct' ? 100 : undefined,
+                        border: { display: false },
+                        ticks: {
+                            color: tk.inkSubtle,
+                            precision: 0,
+                            maxTicksLimit: 6,
+                            font: { size: 11 },
+                            callback: function (val) {
+                                if (activeMetric === 'health_pct') return val + '%';
+                                if (activeMetric === 'stock_value') return fmtCompactMoney(val);
+                                return val;
+                            }
+                        },
+                        grid: {
+                            color: toRgba(tk.borderRgb, tk.isDark ? 0.36 : 0.55),
+                            drawTicks: false
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    function refreshAll(resetPeak) {
+        filterAndSortItems();
+        if (resetPeak) {
+            activeWhId = pickPeakWhId();
+        }
+        renderWarehouseRows();
+        buildOrUpdateChart();
+    }
+
+    refreshAll(true);
+
+    document.querySelectorAll('#hubKindPills .inv-filter-pill').forEach(function (pill) {
+        pill.addEventListener('click', function () {
+            activeKindKey = pill.getAttribute('data-kind-key') || 'all';
+            document.querySelectorAll('#hubKindPills .inv-filter-pill').forEach(function (p) {
+                var on = (p === pill);
+                p.classList.toggle('is-active', on);
+                p.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            refreshAll(true);
         });
     });
+
+    var sortSel = document.getElementById('hubWhSort');
+    if (sortSel) {
+        sortSel.addEventListener('change', function () {
+            activeSortKey = sortSel.value || 'value_desc';
+            refreshAll(true);
+        });
+    }
+
+    var metricSel = document.getElementById('hubChartMetric');
+    if (metricSel) {
+        metricSel.addEventListener('change', function () {
+            activeMetric = metricSel.value || 'stock_value';
+            refreshAll(true);
+        });
+    }
+
+    var fallbackBtn = document.getElementById('hubChartFallbackBtn');
+    if (fallbackBtn) {
+        fallbackBtn.addEventListener('click', function () {
+            activeKindKey = 'all';
+            document.querySelectorAll('#hubKindPills .inv-filter-pill').forEach(function (p) {
+                var on = (p.getAttribute('data-kind-key') === 'all');
+                p.classList.toggle('is-active', on);
+                p.setAttribute('aria-selected', on ? 'true' : 'false');
+            });
+            activeMetric = totalSkuAll > 0 ? 'sku_count' : 'health_pct';
+            if (metricSel) metricSel.value = activeMetric;
+            refreshAll(true);
+        });
+    }
+
+    if (typeof MutationObserver !== 'undefined') {
+        var themeObs = new MutationObserver(function () {
+            buildOrUpdateChart();
+        });
+        themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-palette'] });
+    }
 })();
 </script>
 
