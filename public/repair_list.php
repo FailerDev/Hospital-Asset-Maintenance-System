@@ -660,7 +660,7 @@ include __DIR__ . '/../src/header.php';
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <!-- ซ้าย: ข้อมูลใบงาน + ประกัน/MA + รูปถ่าย + ไทม์ไลน์ -->
                 <div class="lg:col-span-5 space-y-4">
-                    <div id="drwSummaryBox" class="rounded-xl fl-bg-sunken border fl-bd text-xs space-y-2"></div>
+                    <div id="drwSummaryBox" class="p-4 rounded-xl fl-bg-sunken border fl-bd text-xs space-y-2"></div>
 
                     <div id="drwWarrantyAlert" class="hidden fl-flash fl-flash-ok text-xs" style="margin:0;" hidden></div>
 
@@ -714,7 +714,7 @@ include __DIR__ . '/../src/header.php';
                         </div>
 
                         <!-- ผู้ขาย/บริษัทซ่อมภายนอก (Body/Dialog-Portaled Combobox) + Warranty Cost Guard -->
-                        <div class="p-3 rounded-xl fl-bg-sunken border fl-bd space-y-3">
+                        <div class="p-4 rounded-xl fl-bg-sunken border fl-bd space-y-3">
                             <div class="flex items-center justify-between gap-2 flex-wrap">
                                 <span class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-shield-halved fl-t-brand mr-1"></i>การเคลมประกัน &amp; ผู้ให้บริการซ่อมภายนอก</span>
                                 <label class="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
@@ -740,7 +740,7 @@ include __DIR__ . '/../src/header.php';
                         </div>
 
                         <!-- โครงสร้างต้นทุนซ่อม (True TCO) แบบตาราง 2x2 อ่านง่ายไม่เบียด -->
-                        <div class="p-3.5 rounded-xl fl-bg-sunken border fl-bd space-y-3">
+                        <div id="drwTcoBox" class="p-4 rounded-xl fl-bg-sunken border fl-bd space-y-3">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
                                 <span class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-coins fl-t-brand mr-1"></i>โครงสร้างต้นทุนซ่อม (True TCO)</span>
                                 <span class="text-xs font-bold fl-t-brand pm-num" id="drwTrueTcoPreview">ต้นทุนจริงรวม: 0.00 บาท</span>

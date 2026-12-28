@@ -31,7 +31,7 @@
 
 ### 1.2 ขั้นตอนออกเวอร์ชันใหม่ (ทำตามลำดับเสมอ)
 
-1. แก้ไขโค้ดและทดสอบให้ผ่าน (`php -l`, `php tools/verify_all.php` และชุด verify ที่เกี่ยวข้อง)
+1. แก้ไขโค้ดและทดสอบให้ผ่าน (`php -l`, `php tools/verify_all.php` และชุด verify ที่เกี่ยวข้อง) โดยหากมีการเพิ่มหรือแก้ไขคลาส Tailwind CSS ในไฟล์ `.php` / `.js` / `.html` ต้องคอมไพล์ชุด CSS ใหม่เสมอด้วยคำสั่ง `npx tailwindcss@3 -c tools/tailwind/tailwind.config.js -i tools/tailwind/input.css -o public/assets/css/tailwind.min.css --minify`
 2. แก้ไฟล์ `VERSION` ให้เป็นเลขเวอร์ชันใหม่ (บรรทัดเดียว เช่น `20261227-1`)
 3. เพิ่มหัวข้อ `[YYYYMMDD-N] - YYYY-MM-DD` ที่ด้านบนของหัวข้อ Changelog ในไฟล์นี้ และอัปเดตตารางสถานะโมดูล
 4. คอมมิตการเปลี่ยนแปลง: `git add -A` แล้ว `git commit -m "release: vYYYYMMDD-N - สรุปสั้น ๆ"`
