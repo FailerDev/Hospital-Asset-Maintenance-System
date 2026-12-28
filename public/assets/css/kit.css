@@ -1806,6 +1806,234 @@ form.flex:not(.flex-col) > .ffp {
 }
 
 /* =========================================================
+   GLOBAL SCROLLBAR-FREE TABS & MOBILE TABLE-TO-CARD ENGINE
+   ========================================================= */
+.fl-tabs-scroll,
+.fl-segmented.overflow-x-auto {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.fl-tabs-scroll::-webkit-scrollbar,
+.fl-segmented.overflow-x-auto::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@media screen and (min-width: 768px), print {
+  .fl-mob-val {
+    display: contents;
+  }
+}
+
+@media screen and (max-width: 767.98px) {
+  .fl-table-wrap.fl-mob-cards-wrap {
+    overflow-x: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  table.fl-table.fl-mob-cards {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    border-collapse: separate;
+  }
+
+  table.fl-table.fl-mob-cards > thead {
+    display: none !important;
+  }
+
+  table.fl-table.fl-mob-cards > tbody,
+  table.fl-table.fl-mob-cards > tfoot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  table.fl-table.fl-mob-cards > tfoot {
+    padding-top: 2px;
+  }
+
+  table.fl-table.fl-mob-cards > tbody > tr,
+  table.fl-table.fl-mob-cards > tfoot > tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid var(--fl-border, var(--border));
+    background: var(--fl-surface, var(--surface));
+    box-shadow: var(--shadow-card);
+  }
+
+  table.fl-table.fl-mob-cards > tfoot > tr.fl-mob-foot-row {
+    background: color-mix(in srgb, var(--fl-sunken, var(--sunken)) 62%, var(--fl-surface, var(--surface)));
+    border-color: color-mix(in srgb, var(--from) 28%, var(--fl-border, var(--border)));
+  }
+
+  table.fl-table.fl-mob-cards > tbody > tr.hidden,
+  table.fl-table.fl-mob-cards > tbody > tr[hidden],
+  table.fl-table.fl-mob-cards > tfoot > tr.hidden,
+  table.fl-table.fl-mob-cards > tfoot > tr[hidden] {
+    display: none !important;
+  }
+
+  table.fl-table.fl-mob-cards > tbody > tr:hover {
+    background: var(--fl-surface, var(--surface));
+  }
+
+  table.fl-table.fl-mob-cards > tbody > tr > td,
+  table.fl-table.fl-mob-cards > tfoot > tr > td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    max-width: none !important;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 7px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--fl-border, var(--border)) 52%, transparent);
+    background: transparent;
+    white-space: normal !important;
+    text-align: left;
+  }
+
+  table.fl-table.fl-mob-cards > tbody > tr > td:first-child,
+  table.fl-table.fl-mob-cards > tfoot > tr > td:first-child {
+    padding-top: 2px;
+  }
+
+  table.fl-table.fl-mob-cards > tbody > tr > td:last-child,
+  table.fl-table.fl-mob-cards > tfoot > tr > td:last-child {
+    border-bottom: 0;
+    padding-bottom: 2px;
+  }
+
+  table.fl-table.fl-mob-cards.hide-value-cols > tbody > tr > td.ldg-val-col,
+  table.fl-table.fl-mob-cards.hide-value-cols > tfoot > tr > td.ldg-val-col,
+  table.fl-table.fl-mob-cards td.fl-mob-empty-cell,
+  table.fl-table.fl-mob-cards td.hidden,
+  table.fl-table.fl-mob-cards td[hidden] {
+    display: none !important;
+  }
+
+  table.fl-table.fl-mob-cards td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 42%;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--fl-text-sub, var(--ink-subtle));
+    text-align: left;
+    word-break: break-word;
+  }
+
+  table.fl-table.fl-mob-cards td > .fl-mob-val {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    text-align: right;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  table.fl-table.fl-mob-cards td > .fl-mob-val .flex,
+  table.fl-table.fl-mob-cards td > .fl-mob-val .inline-flex {
+    text-align: left;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  /* Prevent .truncate inside desktop table cells from clipping text inside mobile cards */
+  table.fl-table.fl-mob-cards td > .fl-mob-val .truncate {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* Form controls inside mobile card cells stay left-aligned & touch-sized */
+  table.fl-table.fl-mob-cards td > .fl-mob-val input:not([type="checkbox"]):not([type="radio"]),
+  table.fl-table.fl-mob-cards td > .fl-mob-val select,
+  table.fl-table.fl-mob-cards td > .fl-mob-val textarea {
+    text-align: left;
+    max-width: 100%;
+  }
+
+  /* Checkbox selection row at top of card */
+  table.fl-table.fl-mob-cards td.fl-mob-check-cell {
+    align-items: center;
+    padding-top: 0;
+    padding-bottom: 8px;
+    margin-bottom: 2px;
+  }
+
+  /* Action footer bar at bottom of card */
+  table.fl-table.fl-mob-cards td.fl-mob-actions-cell {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    margin-top: 4px;
+    padding-top: 10px;
+    padding-bottom: 0;
+    border-top: 1px solid color-mix(in srgb, var(--fl-border, var(--border)) 75%, transparent);
+    border-bottom: 0;
+  }
+
+  table.fl-table.fl-mob-cards td.fl-mob-actions-cell::before {
+    display: none;
+  }
+
+  table.fl-table.fl-mob-cards td.fl-mob-actions-cell > .fl-mob-val,
+  table.fl-table.fl-mob-cards td.fl-mob-actions-cell > .fl-mob-val > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    width: 100%;
+    text-align: right;
+  }
+
+  /* Spanning empty-state or footer heading cells */
+  table.fl-table.fl-mob-cards tr.fl-mob-empty-row > td.fl-mob-full-cell {
+    display: block;
+    border-bottom: 0;
+    padding: 8px 0;
+    text-align: center;
+  }
+
+  table.fl-table.fl-mob-cards tr.fl-mob-empty-row > td.fl-mob-full-cell .fl-empty {
+    position: static;
+    width: 100%;
+  }
+
+  table.fl-table.fl-mob-cards td.fl-mob-foot-heading,
+  table.fl-table.fl-mob-cards td.fl-mob-nolabel-cell {
+    justify-content: flex-start;
+  }
+
+  table.fl-table.fl-mob-cards td.fl-mob-foot-heading > .fl-mob-val,
+  table.fl-table.fl-mob-cards td.fl-mob-nolabel-cell > .fl-mob-val {
+    text-align: left;
+  }
+}
+
+/* =========================================================
    UTILITY VISIBILITY GUARD (.hidden vs kit.css display:flex)
    Guard against overriding Tailwind responsive visibility
    utilities (hidden sm:*, hidden md:*, hidden lg:*, hidden xl:*)

@@ -171,6 +171,8 @@
     $thaiDateVer    = file_exists($thaiDatePath) ? filemtime($thaiDatePath) : '1';
     $filePickerPath = __DIR__ . '/../public/assets/js/fl_file_picker.js';
     $filePickerVer  = file_exists($filePickerPath) ? filemtime($filePickerPath) : '1';
+    $respTablePath  = __DIR__ . '/../public/assets/js/fl_responsive_tables.js';
+    $respTableVer   = file_exists($respTablePath) ? filemtime($respTablePath) : '1';
     $scriptPath     = __DIR__ . '/../public/assets/js/script.js';
     $scriptVer      = file_exists($scriptPath) ? filemtime($scriptPath) : '1';
     $swPath         = __DIR__ . '/../public/sw.js';
@@ -178,6 +180,7 @@
     ?>
     <script src="assets/js/fl_thai_date.js?v=<?php echo $thaiDateVer; ?>"></script>
     <script src="assets/js/fl_file_picker.js?v=<?php echo $filePickerVer; ?>"></script>
+    <script src="assets/js/fl_responsive_tables.js?v=<?php echo $respTableVer; ?>"></script>
     <script src="assets/js/script.js?v=<?php echo $scriptVer; ?>" onerror="this.remove()"></script>
 
     <!-- PWA: Service Worker + Install Prompt -->

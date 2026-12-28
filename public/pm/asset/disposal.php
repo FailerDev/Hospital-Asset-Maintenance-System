@@ -228,14 +228,14 @@ if ($id <= 0 && $canCreate) {
                        (SELECT ad.closing_book_value
                         FROM `asset_depreciation` ad
                         WHERE ad.asset_id = a.id
-                        ORDER BY ad.fiscal_year_id DESC, ad.id DESC
+                        ORDER BY ad.fiscal_year_id DESC
                         LIMIT 1),
                        a.price,
                        0.00
                    ) AS current_book_value,
                    COALESCE(rep.repair_count, 0) AS repair_count,
                    COALESCE(rep.unrepairable_count, 0) AS unrepairable_count,
-                   COALESCE(rep.ext_cost, 0.00) + COALESCE(rep.parts_cost, 0.00) AS true_tco_cost
+                   COALESCE(rep.ext_cost, 0.00) + COALESCE(wp.parts_cost, 0.00) AS true_tco_cost
             FROM `assets` a
             LEFT JOIN `departments` d ON d.id = a.department_id
             LEFT JOIN `asset_categories` ac ON ac.id = a.category_id
@@ -243,17 +243,34 @@ if ($id <= 0 && $canCreate) {
                 SELECT r.asset_id,
                        COUNT(*) AS repair_count,
                        SUM(CASE WHEN r.status = 'ซ่อมไม่ได้' THEN 1 ELSE 0 END) AS unrepairable_count,
-                       SUM(COALESCE(r.actual_cost, r.estimated_cost, 0)) AS ext_cost,
-                       COALESCE((
-                           SELECT SUM(ABS(sl.qty) * COALESCE(sl.unit_cost, 0))
-                           FROM `stock_ledger` sl
-                           INNER JOIN `repairs` r2 ON sl.ref_type = 'repair' AND sl.ref_id = r2.id
-                           WHERE r2.asset_id = r.asset_id AND sl.tx_type = 'OUT'
-                       ), 0) AS parts_cost
+                       SUM(
+                           CASE
+                               WHEN (COALESCE(r.external_labor_cost, 0) + COALESCE(r.external_parts_cost, 0)) > 0
+                                   THEN (COALESCE(r.external_labor_cost, 0) + COALESCE(r.external_parts_cost, 0))
+                               WHEN r.status = 'ซ่อมเสร็จ'
+                                   THEN COALESCE(r.estimated_cost, 0)
+                               ELSE 0
+                           END
+                       ) AS ext_cost
                 FROM `repairs` r
-                WHERE r.asset_id IS NOT NULL
+                WHERE r.asset_id IS NOT NULL AND r.status != 'ยกเลิก'
                 GROUP BY r.asset_id
             ) rep ON rep.asset_id = a.id
+            LEFT JOIN (
+                SELECT r2.asset_id,
+                       SUM((rqi.qty - COALESCE(ret.returned_qty, 0)) * rqi.unit_cost) AS parts_cost
+                FROM `repairs` r2
+                INNER JOIN `requisitions` req ON req.repair_id = r2.id
+                INNER JOIN `requisition_items` reqi ON reqi.requisition_id = req.id
+                INNER JOIN `requisition_issues` rqi ON rqi.requisition_item_id = reqi.id
+                LEFT JOIN (
+                    SELECT requisition_issue_id, SUM(qty) AS returned_qty
+                    FROM `stock_return_items`
+                    GROUP BY requisition_issue_id
+                ) ret ON ret.requisition_issue_id = rqi.id
+                WHERE r2.asset_id IS NOT NULL AND r2.status != 'ยกเลิก'
+                GROUP BY r2.asset_id
+            ) wp ON wp.asset_id = a.id
             WHERE a.status NOT IN ('จำหน่าย', 'ส่งซ่อม')
               AND a.deleted_at IS NULL
         ";
