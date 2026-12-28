@@ -461,7 +461,7 @@ include __DIR__ . '/../src/header.php';
         <input type="hidden" name="form_action" value="save">
         <input type="hidden" name="category_id" id="gov_category_id" value="<?php echo $selectedCatId > 0 ? $selectedCatId : ''; ?>">
 
-        <fieldset <?php echo $isDisposed ? 'disabled' : ''; ?> class="space-y-5 border-0 p-0" style="margin:0;">
+        <fieldset <?php echo $isDisposed ? 'disabled' : ''; ?> class="space-y-5 border-0 p-0 min-w-0" style="margin:0;min-width:0;max-width:100%;">
             <!-- ส่วนที่ 1: ข้อมูลพื้นฐาน + รหัสอัตโนมัติ + ความเสี่ยงเครื่องมือแพทย์ -->
             <section class="fl-box">
                 <div class="fl-box-head">
@@ -487,10 +487,10 @@ include __DIR__ . '/../src/header.php';
                         <input type="text" name="name" id="asset_name" required value="<?php echo h((string)$fv('name', '')); ?>" placeholder="เช่น เครื่องให้สารน้ำทางหลอดเลือดดำอัตโนมัติ (Infusion Pump)" class="cc-input">
                     </div>
 
-                    <div>
+                    <div class="min-w-0">
                         <label for="asset_code" class="cc-label">เลขครุภัณฑ์</label>
-                        <div class="flex gap-1.5">
-                            <input type="text" name="asset_code" id="asset_code" value="<?php echo h((string)$fv('asset_code', '')); ?>" placeholder="เช่น MED-69-0001 หรือ 7440-001-0001" class="cc-input font-mono flex-1">
+                        <div class="flex gap-1.5 min-w-0">
+                            <input type="text" name="asset_code" id="asset_code" value="<?php echo h((string)$fv('asset_code', '')); ?>" placeholder="เช่น MED-69-0001 หรือ 7440-001-0001" class="cc-input font-mono flex-1 min-w-0">
                             <?php if (!$isEdit): ?>
                             <button type="button" id="btnGenAssetCode" class="cc-btn cc-btn-ghost cc-btn-sm shrink-0" title="สร้างรหัสแนะนำอัตโนมัติ">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i> รหัสอัตโนมัติ

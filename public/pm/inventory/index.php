@@ -259,10 +259,10 @@ include __DIR__ . '/../../../src/header.php';
             </div>
         </div>
 
-        <div class="flex flex-col items-stretch sm:items-end gap-3">
-            <form method="GET" action="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="flex flex-wrap items-center gap-2">
-                <label for="hubWhPicker" class="text-xs font-semibold" style="color: var(--banner-ink);">มุมมองคลัง:</label>
-                <select id="hubWhPicker" name="switch_wh" onchange="this.form.submit()" class="cc-select" style="width: auto; min-width: 230px;">
+        <div class="flex flex-col items-stretch sm:items-end gap-3 min-w-0 max-w-full">
+            <form method="GET" action="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="flex flex-wrap items-center gap-2 min-w-0 max-w-full w-full sm:w-auto">
+                <label for="hubWhPicker" class="text-xs font-semibold shrink-0" style="color: var(--banner-ink);">มุมมองคลัง:</label>
+                <select id="hubWhPicker" name="switch_wh" onchange="this.form.submit()" class="cc-select" style="flex: 1 1 190px; width: auto; min-width: 0; max-width: 100%;">
                     <option value="all" <?php echo $selectedWhId === null ? 'selected' : ''; ?>>
                         ทุกคลังวัสดุ (ภาพรวม <?php echo count($mainCards) + count($subCards); ?> คลัง)
                     </option>

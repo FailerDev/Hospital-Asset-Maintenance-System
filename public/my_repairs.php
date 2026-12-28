@@ -155,10 +155,10 @@ include __DIR__ . '/../src/header.php';
             <p class="text-sm fl-t-sub mt-0.5">ติดตามไทม์ไลน์การซ่อมแบบเรียลไทม์ และกดตรวจรับเครื่องคืนเมื่อช่างซ่อมเสร็จ</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <form method="GET" class="flex items-center gap-1.5">
+            <form method="GET" class="flex items-center gap-1.5 min-w-0" style="max-width: 100%;">
                 <?php if ($statusFilter !== 'all'): ?><input type="hidden" name="status" value="<?php echo myrEsc($statusFilter); ?>"><?php endif; ?>
-                <input type="search" name="q" value="<?php echo myrEsc($search); ?>" placeholder="ค้นหาเลขที่ ซบ. / ชื่อเครื่อง..." class="cc-input" style="width: 14rem;">
-                <button type="submit" class="cc-btn cc-btn-ghost" aria-label="ค้นหา"><i class="fa-solid fa-magnifying-glass text-xs"></i></button>
+                <input type="search" name="q" value="<?php echo myrEsc($search); ?>" placeholder="ค้นหาเลขที่ ซบ. / ชื่อเครื่อง..." class="cc-input min-w-0" style="width: 14rem; max-width: 100%;">
+                <button type="submit" class="cc-btn cc-btn-ghost shrink-0" aria-label="ค้นหา"><i class="fa-solid fa-magnifying-glass text-xs"></i></button>
             </form>
             <a href="repair" class="cc-btn cc-btn-primary">
                 <i class="fa-solid fa-plus text-xs"></i> แจ้งซ่อมใหม่
@@ -300,16 +300,49 @@ include __DIR__ . '/../src/header.php';
         </div>
     </div>
 
-    <?php if ($totalPages > 1): ?>
+    <?php if ($totalPages > 1):
+        $myrPageHref = static function (int $p) use ($statusFilter, $search): string {
+            $pQs = http_build_query(array_filter([
+                'status' => $statusFilter !== 'all' ? $statusFilter : '',
+                'q'      => $search,
+                'page'   => $p > 1 ? $p : '',
+            ]));
+            return $pQs !== '' ? ('?' . $pQs) : 'my_repairs';
+        };
+    ?>
     <div class="flex items-center justify-between gap-3 flex-wrap">
         <p class="text-xs fl-t-sub pm-num">หน้า <?php echo $currentPage; ?> จาก <?php echo $totalPages; ?> (ทั้งหมด <?php echo number_format($totalRows); ?> รายการ)</p>
-        <div class="inline-flex gap-1">
-            <?php for ($p = 1; $p <= $totalPages; $p++):
-                $pQs = http_build_query(array_filter(['status' => $statusFilter !== 'all' ? $statusFilter : '', 'q' => $search, 'page' => $p > 1 ? $p : '']));
+        <nav class="inline-flex flex-wrap items-center gap-1" aria-label="เปลี่ยนหน้ารายการแจ้งซ่อมของฉัน">
+            <a href="<?php echo $currentPage > 1 ? myrEsc($myrPageHref($currentPage - 1)) : '#'; ?>"
+               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $currentPage > 1 ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าก่อนหน้า">
+                <i class="fa-solid fa-chevron-left text-xs"></i>
+            </a>
+            <?php
+            $startP = max(1, $currentPage - 2);
+            $endP   = min($totalPages, $currentPage + 2);
+            if ($startP > 1) {
+                echo '<a href="' . myrEsc($myrPageHref(1)) . '" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">1</a>';
+                if ($startP > 2) {
+                    echo '<span class="px-1 text-xs fl-t-sub">...</span>';
+                }
+            }
+            for ($p = $startP; $p <= $endP; $p++):
             ?>
-            <a href="<?php echo $pQs ? ('?' . myrEsc($pQs)) : 'my_repairs'; ?>" class="cc-btn cc-btn-sm pm-num <?php echo $p === $currentPage ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"><?php echo $p; ?></a>
+            <a href="<?php echo myrEsc($myrPageHref($p)); ?>"
+               class="cc-btn cc-btn-sm pm-num <?php echo $p === $currentPage ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"
+               <?php echo $p === $currentPage ? 'aria-current="page"' : ''; ?>><?php echo $p; ?></a>
             <?php endfor; ?>
-        </div>
+            <?php if ($endP < $totalPages) {
+                if ($endP < $totalPages - 1) {
+                    echo '<span class="px-1 text-xs fl-t-sub">...</span>';
+                }
+                echo '<a href="' . myrEsc($myrPageHref($totalPages)) . '" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">' . $totalPages . '</a>';
+            } ?>
+            <a href="<?php echo $currentPage < $totalPages ? myrEsc($myrPageHref($currentPage + 1)) : '#'; ?>"
+               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $currentPage < $totalPages ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าถัดไป">
+                <i class="fa-solid fa-chevron-right text-xs"></i>
+            </a>
+        </nav>
     </div>
     <?php endif; ?>
     <?php endif; ?>

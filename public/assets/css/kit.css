@@ -23,6 +23,10 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+fieldset {
+  min-width: 0;
+}
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -854,11 +858,28 @@ body {
 
 .fl-modal-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding: 14px 20px;
   border-top: 1px solid var(--border);
   background: var(--sunken);
+}
+
+@media (max-width: 480px) {
+  .fl-modal-head,
+  .fl-modal-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .fl-modal-foot {
+    padding: 12px 14px;
+  }
+}
+
+.fl-box-body > *,
+.fl-form-grid > * {
+  min-width: 0;
 }
 
 /* =========================================================
@@ -915,6 +936,16 @@ body {
   margin: 0;
   font-size: 13.5px;
   max-width: 380px;
+}
+
+@media (max-width: 640px) {
+  .fl-table-wrap .fl-empty {
+    position: sticky;
+    left: 0;
+    width: min(100%, calc(100vw - 56px));
+    margin-inline: 0;
+    box-sizing: border-box;
+  }
 }
 
 /* =========================================================

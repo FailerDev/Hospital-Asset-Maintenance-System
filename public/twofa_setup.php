@@ -144,6 +144,7 @@ $issuer = getSetting('twofa_totp_issuer', '') ?: getSetting('hospital_name', 'KN
 $provisioningUri = ($pendingMethod === 'totp' && !empty($pending['secret']))
     ? totpProvisioningUri($pending['secret'], $pendingUsername, (string)$issuer)
     : null;
+$csrfToken = generateCsrfToken();
 require_once __DIR__ . '/../src/auth_layout.php';
 
 $setupTitle = 'ตั้งค่ายืนยันตัวตนสองชั้น';

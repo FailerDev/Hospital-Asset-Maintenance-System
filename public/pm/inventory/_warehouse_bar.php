@@ -216,7 +216,7 @@ if (!function_exists('renderWarehouseContextBar')) {
                     </div>
                 </div>
 
-                <form method="GET" action="<?php echo whEsc($actionUrl); ?>" class="flex flex-wrap items-center gap-2 shrink-0">
+                <form method="GET" action="<?php echo whEsc($actionUrl); ?>" class="flex flex-wrap items-center gap-2 min-w-0 max-w-full w-full lg:w-auto lg:shrink-0">
                     <?php foreach ($preserve as $pk => $pv):
                         if ($pk === $paramName || $pk === 'wh' || $pk === 'warehouse_id' || $pv === '' || $pv === null) {
                             continue;
@@ -226,7 +226,7 @@ if (!function_exists('renderWarehouseContextBar')) {
                     <?php endforeach; ?>
 
                     <label for="whContextSelect" class="sr-only">สลับคลังวัสดุ</label>
-                    <select id="whContextSelect" name="<?php echo whEsc($paramName); ?>" onchange="this.form.submit()" class="cc-select" style="width: auto; min-width: 220px;">
+                    <select id="whContextSelect" name="<?php echo whEsc($paramName); ?>" onchange="this.form.submit()" class="cc-select" style="flex: 1 1 190px; width: auto; min-width: 0; max-width: 100%;">
                         <?php if ($allowAll): ?>
                             <option value="all" <?php echo ($selectedId === null) ? 'selected' : ''; ?>>
                                 ทุกคลังวัสดุ (ภาพรวม <?php echo count($allowed); ?> คลัง)

@@ -595,9 +595,18 @@ include __DIR__ . '/../../../src/header.php';
         background: color-mix(in srgb, var(--from) 4%, transparent);
     }
     /* โหมดการ์ดสำหรับจอมือถือหรือเมื่อผู้ใช้สลับเป็นโหมดการ์ด */
+    .rcv-card-mode #rcvGridWrap {
+        padding: 12px 14px;
+        overflow-x: visible;
+    }
     .rcv-card-mode .rcv-grid-table thead { display: none; }
     .rcv-card-mode .rcv-grid-table,
-    .rcv-card-mode .rcv-grid-table tbody { display: block; }
+    .rcv-card-mode .rcv-grid-table tbody {
+        display: block;
+        min-width: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
     .rcv-card-mode .rcv-grid-table tbody tr {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -607,12 +616,24 @@ include __DIR__ . '/../../../src/header.php';
         border: 1px solid var(--card-border);
         border-radius: 14px;
         background: var(--sunken);
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
     }
     .rcv-card-mode .rcv-grid-table tbody td {
         padding: 0;
         border-bottom: 0;
+        min-width: 0;
     }
     .rcv-card-mode .rcv-grid-table tbody td.rcv-col-mat { grid-column: span 2; }
+    @media (max-width: 420px) {
+        .rcv-card-mode .rcv-grid-table tbody tr {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .rcv-card-mode .rcv-grid-table tbody td.rcv-col-mat {
+            grid-column: span 1;
+        }
+    }
     .rcv-cell-label {
         display: none;
         font-size: 11.5px;
