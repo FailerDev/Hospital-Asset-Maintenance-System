@@ -171,7 +171,9 @@ $shortWhNameMap = [
     'WH-IT'       => 'คอมฯ/IT',
     'WH-MAINT'    => 'คลังช่าง',
     'SUB-OPD-DRUG'=> 'ห้องยา OPD',
+    'SUB-IPD'     => 'คลังย่อย IPD',
     'SUB-ER'      => 'คลังย่อย ER',
+    'SUB-PCU'     => 'รพ.สต.',
     'SUB-PCU-01'  => 'รพ.สต.',
 ];
 
@@ -869,7 +871,7 @@ a.inv-ops-item:hover .inv-ne-arrow {
                 </a>
             <?php endif; ?>
 
-            <form method="GET" action="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="flex items-center gap-2 min-w-0 max-w-full">
+            <form method="GET" action="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="flex items-center gap-2 min-w-0" style="max-width: 100%;">
                 <label for="hubWhPicker" class="sr-only">เลือกมุมมองคลังวัสดุ</label>
                 <select id="hubWhPicker" name="switch_wh" onchange="this.form.submit()" class="inv-pill-select">
                     <option value="all" <?php echo $selectedWhId === null ? 'selected' : ''; ?>>

@@ -1341,7 +1341,7 @@ a.home-kpi-cell:hover .home-arrow-circle:not(.is-solid) {
                 <i class="fa-solid fa-compass fl-t-brand text-xs" aria-hidden="true"></i>
                 <span>เมนูระบบงานตามสิทธิ์ของคุณ (<?php echo count($homeQuickLinks); ?> เมนู)</span>
             </h2>
-            <span class="text-xs fl-t-sub hidden sm:inline">คลิกเพื่อเข้าสู่หน้าปฏิบัติงานทันที</span>
+            <span class="text-xs fl-t-sub hidden sm:block">คลิกเพื่อเข้าสู่หน้าปฏิบัติงานทันที</span>
         </div>
         <div class="home-all-links-grid">
             <?php foreach ($homeQuickLinks as $ql): ?>
