@@ -150,15 +150,18 @@ if (isset($_SESSION['user_id']) && isset($pdo)) {
 }
 
 // กำหนดค่าจาก settings
-$hospitalName = 'โรงพยาบาลxxx';
-$departmentName = 'กลุ่มงานสุขภาพดิจิทัล';
-$systemName = 'H-AMS';
+$defaultHospitalName   = function_exists('defaultHospitalName') ? defaultHospitalName() : 'โรงพยาบาลแก่งสนามนาง';
+$defaultDepartmentName = function_exists('defaultDepartmentName') ? defaultDepartmentName() : 'กลุ่มงานสุขภาพดิจิทัล';
+$hospitalName   = $defaultHospitalName;
+$departmentName = $defaultDepartmentName;
+$systemName     = 'H-AMS';
 
 // ใช้ฟังก์ชัน getSetting ถ้ามี
 if (function_exists('getSetting')) {
-    $hospitalName = getSetting('hospital_name', 'โรงพยาบาลxxx');
-    $departmentName = getSetting('department_name', 'กลุ่มงานสุขภาพดิจิทัล');
-    $systemName = getSetting('system_name', 'H-AMS');
+    $rawHosp = trim((string)getSetting('hospital_name', $defaultHospitalName));
+    $hospitalName   = ($rawHosp !== '' && !preg_match('/xxx$/iu', $rawHosp)) ? $rawHosp : $defaultHospitalName;
+    $departmentName = getSetting('department_name', $defaultDepartmentName);
+    $systemName     = getSetting('system_name', 'H-AMS');
 } else {
     // ถ้ายังไม่มีฟังก์ชัน getSetting ให้ใช้ค่า default
     error_log("getSetting function not available, using default values");
@@ -190,24 +193,43 @@ if (
     && !in_array($current_page, $maintenanceAllowed, true)
     && !isAdmin()
 ) {
-    http_response_code(503);
-    header('Retry-After: 1800');
-    $msg = htmlspecialchars(getSetting('maintenance_message', 'ระบบกำลังปิดปรับปรุง กรุณากลับมาใหม่ภายหลัง'), ENT_QUOTES, 'UTF-8');
-    $twHref = htmlspecialchars(publicUrl('assets/css/tailwind.min.css'), ENT_QUOTES, 'UTF-8');
-    $faHref = htmlspecialchars(publicUrl('assets/css/fontawesome.min.css'), ENT_QUOTES, 'UTF-8');
-    $logoutHref = htmlspecialchars(publicUrl('logout'), ENT_QUOTES, 'UTF-8');
-    echo '<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>ปิดปรับปรุงระบบ</title>'
-       . '<link rel="stylesheet" href="' . $twHref . '">'
-       . '<link rel="stylesheet" href="' . $faHref . '"></head>'
-       . '<body class="min-h-screen flex items-center justify-center bg-slate-50">'
-       . '<div class="text-center max-w-md px-6">'
-       . '<div class="w-16 h-16 mx-auto rounded-full bg-amber-100 flex items-center justify-center mb-4">'
-       . '<i class="fa-solid fa-screwdriver-wrench text-2xl text-amber-700" aria-hidden="true"></i></div>'
-       . '<h1 class="text-2xl font-semibold text-slate-900">ระบบกำลังปิดปรับปรุง</h1>'
-       . '<p class="mt-3 text-slate-600">' . $msg . '</p>'
-       . '<a href="' . $logoutHref . '" class="mt-6 inline-block text-sm text-slate-500 hover:text-slate-700">ออกจากระบบ</a>'
-       . '</div></body></html>';
-    exit;
+    $maintMsg = htmlspecialchars(getSetting('maintenance_message', 'ระบบกำลังปิดปรับปรุงชั่วคราว กรุณากลับมาใช้งานใหม่ภายหลัง'), ENT_QUOTES, 'UTF-8');
+    $wrenchSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>'
+        . '</svg>';
+    $refreshSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . '<polyline points="23 4 23 10 17 10"></polyline>'
+        . '<path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>'
+        . '</svg>';
+    $logoutSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>'
+        . '<polyline points="16 17 21 12 16 7"></polyline>'
+        . '<line x1="21" y1="12" x2="9" y2="12"></line>'
+        . '</svg>';
+    renderStandaloneSystemPage([
+        'http_code'    => 503,
+        'retry_after'  => 1800,
+        'tone'         => 'warn',
+        'eyebrow'      => 'SCHEDULED MAINTENANCE',
+        'title'        => 'ระบบกำลังปิดปรับปรุงชั่วคราว',
+        'message_html' => $maintMsg,
+        'icon_svg'     => $wrenchSvg,
+        'status_tag'   => 'HTTP 503',
+        'actions'      => [
+            [
+                'label'   => 'ตรวจสอบอีกครั้ง',
+                'variant' => 'primary',
+                'onclick' => 'location.reload()',
+                'svg'     => $refreshSvg,
+            ],
+            [
+                'label'   => 'ออกจากระบบ',
+                'variant' => 'ghost',
+                'href'    => publicUrl('logout'),
+                'svg'     => $logoutSvg,
+            ],
+        ],
+    ]);
 }
 
 // key สำหรับตรวจสิทธิ์ — เป็น path เทียบกับ public/ แยกจาก $current_page ที่ header.php

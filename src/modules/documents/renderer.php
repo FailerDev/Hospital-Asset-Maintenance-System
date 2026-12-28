@@ -84,8 +84,8 @@ function generateDocument(string $templateCode, string $sourceType, int $sourceI
     // เติมชื่อโรงพยาบาลจากระบบตั้งค่าเสมอให้แม่แบบทุกฉบับใช้ {{hospital_name}} ได้
     if (!array_key_exists('hospital_name', $data)) {
         $data['hospital_name'] = function_exists('getSetting')
-            ? getSetting('hospital_name', 'โรงพยาบาลxxx')
-            : ($GLOBALS['hospitalName'] ?? 'โรงพยาบาลxxx');
+            ? getSetting('hospital_name', defaultHospitalName())
+            : ($GLOBALS['hospitalName'] ?? defaultHospitalName());
     }
 
     // ถ้า placeholder ในแม่แบบไม่ตรงกับข้อมูลที่ provider ให้มา renderTemplate() จะ throw

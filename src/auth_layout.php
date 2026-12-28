@@ -22,8 +22,8 @@ if (!function_exists('authLayoutStart')) {
      */
     function authLayoutStart(string $title, array $opts = []): void
     {
-        $hospitalName   = $GLOBALS['hospitalName']   ?? 'โรงพยาบาล';
-        $departmentName = $GLOBALS['departmentName'] ?? '';
+        $hospitalName   = $GLOBALS['hospitalName']   ?? (function_exists('defaultHospitalName') ? defaultHospitalName() : 'โรงพยาบาลแก่งสนามนาง');
+        $departmentName = $GLOBALS['departmentName'] ?? (function_exists('defaultDepartmentName') ? defaultDepartmentName() : 'กลุ่มงานสุขภาพดิจิทัล');
         $wide           = !empty($opts['wide']);
         $hideHeader     = !empty($opts['hideHeader']);
         $subtitle       = (string)($opts['subtitle'] ?? '');

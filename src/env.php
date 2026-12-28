@@ -98,3 +98,25 @@ if (!function_exists('str_contains')) {
         return $needle === '' || strpos($haystack, $needle) !== false;
     }
 }
+
+if (!function_exists('defaultHospitalName')) {
+    function defaultHospitalName(): string
+    {
+        $fromEnv = env('APP_HOSPITAL_NAME', env('HOSPITAL_NAME', ''));
+        if (is_string($fromEnv) && trim($fromEnv) !== '' && !preg_match('/xxx$/iu', trim($fromEnv))) {
+            return trim($fromEnv);
+        }
+        return 'โรงพยาบาลแก่งสนามนาง';
+    }
+}
+
+if (!function_exists('defaultDepartmentName')) {
+    function defaultDepartmentName(): string
+    {
+        $fromEnv = env('APP_DEPARTMENT_NAME', env('DEPARTMENT_NAME', ''));
+        if (is_string($fromEnv) && trim($fromEnv) !== '') {
+            return trim($fromEnv);
+        }
+        return 'กลุ่มงานสุขภาพดิจิทัล';
+    }
+}

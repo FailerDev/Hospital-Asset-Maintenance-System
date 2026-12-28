@@ -3498,7 +3498,7 @@ function _upgradeRequiredSettings(): array
 {
     // [default_value, type, description, category]
     return [
-        'hospital_name'              => ['โรงพยาบาลxxx', 'text',    'ชื่อโรงพยาบาล',                   'general'],
+        'hospital_name'              => [function_exists('defaultHospitalName') ? defaultHospitalName() : 'โรงพยาบาลแก่งสนามนาง', 'text',    'ชื่อโรงพยาบาล',                   'general'],
         'department_name'            => ['กลุ่มงานสุขภาพดิจิทัล',  'text',    'ชื่อกลุ่มงาน',                    'general'],
         'admin_email'                => ['admin@hospital.com',       'text',    'อีเมล admin',                     'general'],
         'color_primary'              => ['#0f172a',                  'text',    'สีหลัก',                          'appearance'],

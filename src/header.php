@@ -12,8 +12,8 @@ require_once __DIR__ . '/palette.php';
 $__palettes       = getAvailablePalettes();
 $__defaultPalette = getDefaultPalette();
 
-$hospitalName   = $GLOBALS['hospitalName']   ?? 'โรงพยาบาลxxx';
-$departmentName = $GLOBALS['departmentName'] ?? 'กลุ่มงานสุขภาพดิจิทัล';
+$hospitalName   = $GLOBALS['hospitalName']   ?? (function_exists('defaultHospitalName') ? defaultHospitalName() : 'โรงพยาบาลแก่งสนามนาง');
+$departmentName = $GLOBALS['departmentName'] ?? (function_exists('defaultDepartmentName') ? defaultDepartmentName() : 'กลุ่มงานสุขภาพดิจิทัล');
 $systemName     = $GLOBALS['systemName']     ?? 'H-AMS';
 
 $current_page = basename($_SERVER['PHP_SELF'], '.php');

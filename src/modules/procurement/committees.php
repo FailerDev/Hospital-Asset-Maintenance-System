@@ -241,7 +241,7 @@ function committeeDocumentData(int $sourceId): array
 
     return array_merge(
         [
-            'hospital_name'  => function_exists('getSetting') ? getSetting('hospital_name', 'โรงพยาบาลxxx') : ($GLOBALS['hospitalName'] ?? 'โรงพยาบาลxxx'),
+            'hospital_name'  => function_exists('getSetting') ? getSetting('hospital_name', defaultHospitalName()) : ($GLOBALS['hospitalName'] ?? defaultHospitalName()),
             'doc_no'         => (string)$committee['doc_no'],
             'committee_type' => (string)$committee['committee_type'],
             'purpose'        => (string)$committee['purpose'],

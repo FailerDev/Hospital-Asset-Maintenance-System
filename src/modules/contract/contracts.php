@@ -457,7 +457,7 @@ function contractDocumentData(int $sourceId): array
 
     return array_merge(
         [
-            'hospital_name'   => function_exists('getSetting') ? getSetting('hospital_name', 'โรงพยาบาลxxx') : ($GLOBALS['hospitalName'] ?? 'โรงพยาบาลxxx'),
+            'hospital_name'   => function_exists('getSetting') ? getSetting('hospital_name', defaultHospitalName()) : ($GLOBALS['hospitalName'] ?? defaultHospitalName()),
             'doc_no'          => (string)$contract['doc_no'],
             'contract_type'   => (string)$contract['contract_type'],
             'title'           => (string)$contract['title'],

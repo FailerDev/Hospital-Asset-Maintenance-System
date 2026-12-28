@@ -4,7 +4,7 @@ require_once __DIR__ . '/../src/init.php';
 
 $success = '';
 $error = '';
-$hospitalName   = $_SESSION['hospital_name'] ?? $GLOBALS['hospitalName'] ?? 'โรงพยาบาลxxx';
+$hospitalName   = $_SESSION['hospital_name'] ?? $GLOBALS['hospitalName'] ?? (function_exists('defaultHospitalName') ? defaultHospitalName() : 'โรงพยาบาลแก่งสนามนาง');
 $departmentName = $_SESSION['department_name'] ?? $GLOBALS['departmentName'] ?? 'กลุ่มงานสุขภาพดิจิทัล';
 
 $oldInput = ['username' => '', 'fullname' => '', 'position' => '', 'phone' => '', 'cid' => ''];
@@ -113,7 +113,7 @@ if ($selectedDepartmentId) {
 }
 require_once __DIR__ . '/../src/auth_layout.php';
 
-$footerHtml = '© ' . date('Y') . ' ' . htmlspecialchars($hospitalName, ENT_QUOTES, 'UTF-8')
+$footerHtml = '&copy; ' . date('Y') . ' ' . htmlspecialchars($hospitalName, ENT_QUOTES, 'UTF-8')
     . ' · ' . htmlspecialchars($departmentName, ENT_QUOTES, 'UTF-8');
 
 authLayoutStart('สร้างบัญชีใหม่', [

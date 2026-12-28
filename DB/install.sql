@@ -2638,7 +2638,7 @@ VALUES
 -- อ่านผิดว่า "เสร็จแล้ว" ทั้งที่ยังไม่ครบ — ต้องอยู่ท้ายสุดเสมอไม่ว่าจะเพิ่มข้อมูลส่วนไหนในอนาคต
 -- =============================================================================
 INSERT INTO `settings` (`setting_key`,`setting_value`,`setting_type`,`description`,`category`) VALUES
-('hospital_name','โรงพยาบาลxxx','text','ชื่อโรงพยาบาล','general'),
+('hospital_name','โรงพยาบาลแก่งสนามนาง','text','ชื่อโรงพยาบาล','general'),
 ('department_name','กลุ่มงานสุขภาพดิจิทัล','text','ชื่อกลุ่มงาน','general'),
 ('telegram_bot_token','','text','Telegram Bot Token','notification'),
 ('telegram_chat_id','','text','Telegram Chat ID','notification'),
