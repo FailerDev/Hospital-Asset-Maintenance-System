@@ -292,45 +292,533 @@ $buildFilterUrl = function (array $overrides = []) use ($search, $category_filte
 include __DIR__ . '/../src/header.php';
 ?>
 <style>
-    .fl-tabs.fl-tabs-scroll { flex-wrap: nowrap; }
-    @media (min-width: 640px) { .fl-tabs.fl-tabs-scroll { flex-wrap: wrap; } }
-    .fl-tab-count { opacity: 0.8; }
-    .asset-mob-btn { min-width: 84px; }
-    .ast-batch-bar {
-        position: sticky; bottom: 16px; z-index: 40;
-        background: var(--surface); border: 2px solid var(--from);
-        border-radius: var(--radius-card); box-shadow: var(--shadow-hover);
+.al-page {
+    --fl-accent: var(--from);
+    --fl-accent-2: var(--to);
+    --fl-surface: var(--surface);
+    --fl-sunken: var(--sunken);
+    --fl-border: var(--border);
+    --fl-text: var(--ink-strong);
+    --fl-text-body: var(--ink);
+    --fl-text-sub: var(--ink-subtle);
+}
+
+/* 1) Header & Uniform Action Toolbar */
+.al-hdr-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+@media (min-width: 1080px) {
+    .al-hdr-bar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
     }
+}
+.al-toolbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.al-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 11px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text-body);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.al-tool-btn:hover {
+    background: color-mix(in srgb, var(--fl-sunken) 65%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    color: var(--fl-text);
+}
+.al-tool-btn.is-primary {
+    border-color: transparent;
+    background: linear-gradient(130deg, var(--fl-accent), var(--fl-accent-2));
+    color: var(--on-grad, #FFFFFF);
+    box-shadow: var(--brand-shadow);
+}
+.al-tool-btn.is-primary:hover {
+    filter: brightness(1.04);
+    transform: translateY(-0.5px);
+}
+
+/* 2) Unified Executive Workspace Card */
+.al-workspace-card {
+    border-radius: 20px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+}
+
+/* Band 1: Exception / Smart-View Horizontal Pill Strip */
+.al-ws-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 15px 20px;
+    border-bottom: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+}
+.al-pill-strip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+}
+.al-exc-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 5px 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--fl-border);
+    background: transparent;
+    color: var(--fl-text-body);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.16s ease;
+}
+.al-exc-pill:hover:not(.is-active) {
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-sunken) 58%, transparent);
+    color: var(--fl-text);
+}
+.al-exc-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fl-accent) 14%, var(--fl-sunken));
+    color: var(--fl-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}
+.dark .al-exc-badge {
+    background: var(--fl-text);
+    color: var(--page);
+}
+.al-exc-pill.is-active {
+    background: var(--fl-text);
+    border-color: var(--fl-text);
+    color: var(--fl-surface);
+    font-weight: 600;
+    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.30);
+}
+.al-exc-pill.is-active .al-exc-badge {
+    background: var(--fl-surface);
+    color: var(--fl-text);
+}
+.dark .al-exc-pill.is-active .al-exc-badge {
+    background: var(--page);
+    color: var(--fl-text);
+}
+
+/* Band 2: Unified 1-Row Search + Category + Dept + Status Toolbar */
+.al-ws-filters {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--fl-sunken) 34%, var(--fl-surface));
+}
+.al-filter-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    align-items: end;
+}
+@media (min-width: 640px) {
+    .al-filter-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .al-filter-search-col {
+        grid-column: span 2 / span 2;
+    }
+}
+@media (min-width: 1120px) {
+    .al-filter-grid {
+        grid-template-columns: minmax(240px, 2.1fr) minmax(175px, 1.15fr) minmax(165px, 1.05fr) minmax(140px, 0.85fr) auto;
+    }
+    .al-filter-search-col {
+        grid-column: span 1 / span 1;
+    }
+}
+.al-field-lbl {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fl-text-sub);
+}
+.al-search-wrap {
+    position: relative;
+}
+.al-search-wrap > i {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12.5px;
+    color: var(--fl-text-sub);
+    pointer-events: none;
+}
+.al-search-wrap .cc-input {
+    padding-left: 34px;
+}
+.al-reset-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-btn);
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text-sub);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.al-reset-btn:hover {
+    background: var(--fl-sunken);
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    color: var(--fl-text);
+}
+
+/* Band 3: Contextual Bulk Selection Bar */
+.al-batch-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 10px 20px;
+    border-bottom: 1px solid color-mix(in srgb, var(--fl-accent) 32%, var(--fl-border));
+    background: linear-gradient(90deg,
+        color-mix(in srgb, var(--fl-accent) 12%, var(--fl-surface)) 0%,
+        color-mix(in srgb, var(--fl-accent) 6%, var(--fl-surface)) 100%);
+}
+.al-batch-strip.hidden {
+    display: none !important;
+}
+
+/* Band 4: Polished Executive Table */
+.al-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.al-table thead th {
+    padding: 11px 16px;
+    background: color-mix(in srgb, var(--fl-sunken) 52%, var(--fl-surface));
+    border-bottom: 1px solid var(--fl-border);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fl-text-sub);
+    text-align: left;
+    white-space: nowrap;
+}
+.al-table thead th.al-th-right {
+    text-align: right;
+}
+.al-table tbody td {
+    padding: 12px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--fl-border) 62%, transparent);
+    vertical-align: middle;
+}
+.al-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.al-table tbody tr {
+    transition: background-color 0.14s ease;
+}
+.al-table tbody tr:hover {
+    background: color-mix(in srgb, var(--fl-accent) 6%, var(--fl-surface));
+}
+.dark .al-table tbody tr:hover {
+    background: color-mix(in srgb, var(--fl-accent) 11%, var(--fl-surface));
+}
+.al-table tbody tr.is-checked {
+    background: color-mix(in srgb, var(--fl-accent) 10%, var(--fl-surface));
+}
+
+.al-cat-tile {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 13px;
+    background: color-mix(in srgb, var(--fl-accent) 11%, var(--fl-sunken));
+    border: 1px solid color-mix(in srgb, var(--fl-accent) 18%, transparent);
+    color: var(--heading, var(--fl-accent));
+}
+
+.al-code-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--fl-border) 85%, transparent);
+    background: color-mix(in srgb, var(--fl-sunken) 60%, var(--fl-surface));
+    color: var(--fl-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.al-dept-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--fl-sunken) 68%, var(--fl-surface));
+    color: var(--fl-text);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.al-dept-chip.is-unassigned {
+    border-style: dashed;
+    color: var(--fl-text-sub);
+}
+
+.al-micro-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    border: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--fl-sunken) 65%, var(--fl-surface));
+    color: var(--fl-text-body);
+}
+.al-micro-chip.is-accent {
+    background: color-mix(in srgb, var(--fl-accent) 14%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--fl-accent) 30%, transparent);
+    color: var(--heading, var(--fl-text));
+}
+.al-micro-chip.is-warn {
+    background: var(--warn-soft-bg);
+    border-color: color-mix(in srgb, var(--warn-soft-ink) 24%, transparent);
+    color: var(--warn-soft-ink);
+}
+.al-micro-chip.is-bad {
+    background: var(--danger-soft-bg);
+    border-color: color-mix(in srgb, var(--danger-soft-ink) 24%, transparent);
+    color: var(--danger-soft-ink);
+}
+
+/* Calm Refined Status Capsules */
+.al-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+.al-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+.al-status-pill.st-ok {
+    background: color-mix(in srgb, var(--ok-soft-bg) 75%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--ok-soft-ink) 22%, transparent);
+    color: var(--ok-soft-ink);
+}
+.al-status-pill.st-ok .al-status-dot { background: var(--ok-soft-ink); }
+.al-status-pill.st-warn {
+    background: color-mix(in srgb, var(--warn-soft-bg) 78%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--warn-soft-ink) 24%, transparent);
+    color: var(--warn-soft-ink);
+}
+.al-status-pill.st-warn .al-status-dot { background: var(--warn-soft-ink); }
+.al-status-pill.st-bad {
+    background: color-mix(in srgb, var(--danger-soft-bg) 78%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--danger-soft-ink) 24%, transparent);
+    color: var(--danger-soft-ink);
+}
+.al-status-pill.st-bad .al-status-dot { background: var(--danger-soft-ink); }
+.al-status-pill.st-muted {
+    background: color-mix(in srgb, var(--fl-sunken) 82%, var(--fl-surface));
+    border-color: var(--fl-border);
+    color: var(--fl-text-sub);
+}
+.al-status-pill.st-muted .al-status-dot { background: var(--fl-text-sub); }
+
+/* Uniform 32x32 Row Action Icon Buttons (No Solid Maroon Delete Brick) */
+.al-actions-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+}
+.al-act-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text-body);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    text-decoration: none;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+.al-act-btn:hover {
+    background: color-mix(in srgb, var(--fl-accent) 12%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    color: var(--heading, var(--fl-text));
+}
+.al-act-btn.al-act-del:hover {
+    background: var(--danger-soft-bg);
+    border-color: color-mix(in srgb, var(--danger-soft-ink) 38%, var(--fl-border));
+    color: var(--danger-soft-ink);
+}
+
+/* Mobile Cards inside Workspace */
+.al-mob-list {
+    padding: 12px;
+}
+.al-mob-card {
+    padding: 14px;
+    border-radius: 14px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+}
+.al-mob-card + .al-mob-card {
+    margin-top: 10px;
+}
+
+/* Band 5: Card Footer Pagination */
+.al-ws-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 13px 20px;
+    border-top: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--fl-sunken) 28%, var(--fl-surface));
+}
+.al-page-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 9px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text-body);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    transition: all 0.14s ease;
+}
+.al-page-btn:hover:not(.is-active):not(.is-disabled) {
+    background: var(--fl-sunken);
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    color: var(--fl-text);
+}
+.al-page-btn.is-active {
+    background: var(--fl-text);
+    border-color: var(--fl-text);
+    color: var(--fl-surface);
+}
+.al-page-btn.is-disabled {
+    opacity: 0.38;
+    pointer-events: none;
+}
 </style>
 
-<div class="pm-th space-y-5">
+<?php
+$statusPillClassMap = [
+    'ใช้งานได้' => 'st-ok',
+    'ส่งซ่อม'   => 'st-warn',
+    'ชำรุด'    => 'st-bad',
+    'จำหน่าย'  => 'st-muted',
+];
+$showFrom = $total > 0 ? ($offset + 1) : 0;
+$showTo   = min($total, $offset + count($assets));
+?>
+
+<div class="pm-th al-page max-w-7xl mx-auto space-y-4">
     <?php echo renderBreadcrumb([
         ['label' => 'ระบบพัสดุ', 'href' => publicUrl('pm/index')],
         ['label' => 'ทะเบียนครุภัณฑ์'],
     ]); ?>
 
-    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+    <!-- 1) Balanced Executive Header & Cohesive Action Toolbar -->
+    <div class="al-hdr-bar">
         <div>
-            <h2 class="text-xl font-bold fl-t-strong tracking-tight">ทะเบียนครุภัณฑ์ทั้งโรงพยาบาล</h2>
-            <p class="text-sm fl-t-sub mt-0.5">บริหารครุภัณฑ์ตามเกณฑ์บัญชีภาครัฐ มาตรฐานวิศวกรรมการแพทย์ (HA) โอนย้ายแผนก ยืม-คืน และพิมพ์สติกเกอร์ QR</p>
+            <h1 class="text-xl font-bold fl-t-strong tracking-tight" style="margin:0;">ทะเบียนครุภัณฑ์ทั้งโรงพยาบาล</h1>
+            <p class="text-xs fl-t-sub mt-1">บริหารครุภัณฑ์ตามเกณฑ์บัญชีภาครัฐ มาตรฐานวิศวกรรมการแพทย์ (HA) โอนย้ายแผนก ยืม-คืน และพิมพ์สติกเกอร์ QR</p>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="al-toolbar-actions">
             <?php if ($canAssetManage): ?>
-            <a href="asset_form" class="cc-btn cc-btn-primary">
-                <i class="fa-solid fa-plus text-xs"></i> เพิ่มครุภัณฑ์
+            <a href="<?php echo h(publicUrl('pm/asset/transfer')); ?>" class="al-tool-btn">
+                <i class="fa-solid fa-people-carry-box text-xs"></i>
+                <span>โอนย้าย (อค.)</span>
             </a>
-            <a href="<?php echo h(publicUrl('pm/asset/transfer')); ?>" class="cc-btn cc-btn-ghost">
-                <i class="fa-solid fa-people-carry-box text-xs"></i> โอนย้าย (อค.)
-            </a>
-            <a href="<?php echo h(publicUrl('pm/asset/loan')); ?>" class="cc-btn cc-btn-ghost">
-                <i class="fa-solid fa-hand-holding-medical text-xs"></i> ยืม-คืน / Home-Ward
+            <a href="<?php echo h(publicUrl('pm/asset/loan')); ?>" class="al-tool-btn">
+                <i class="fa-solid fa-hand-holding-medical text-xs"></i>
+                <span>ยืม-คืน</span>
             </a>
             <?php endif; ?>
             <?php if (!empty($assets)):
                 $idsForQr = implode(',', array_map(fn($x) => (int)$x['id'], $assets));
             ?>
-            <a href="asset_qr?ids=<?php echo h($idsForQr); ?>" target="_blank" class="cc-btn cc-btn-ghost" title="พิมพ์ QR ของรายการในหน้านี้">
-                <i class="fa-solid fa-qrcode text-xs"></i> พิมพ์ QR หน้านี้ (<?php echo count($assets); ?>)
+            <a href="asset_qr?ids=<?php echo h($idsForQr); ?>" target="_blank" class="al-tool-btn" title="พิมพ์สติกเกอร์ QR ของรายการในหน้านี้">
+                <i class="fa-solid fa-qrcode text-xs"></i>
+                <span class="pm-num">พิมพ์ QR (<?php echo count($assets); ?>)</span>
             </a>
             <?php endif; ?>
             <?php if ($canExport):
@@ -341,8 +829,15 @@ include __DIR__ . '/../src/header.php';
                     'search'   => $search,
                 ], fn($v) => $v !== '' && $v !== null));
             ?>
-            <a href="export<?php echo $exportQs !== '' ? '?' . h($exportQs) : ''; ?>" class="cc-btn cc-btn-ghost">
-                <i class="fa-solid fa-file-arrow-down text-xs"></i> ส่งออก Excel
+            <a href="export<?php echo $exportQs !== '' ? '?' . h($exportQs) : ''; ?>" class="al-tool-btn">
+                <i class="fa-solid fa-file-excel text-xs"></i>
+                <span>ส่งออก Excel</span>
+            </a>
+            <?php endif; ?>
+            <?php if ($canAssetManage): ?>
+            <a href="asset_form" class="al-tool-btn is-primary">
+                <i class="fa-solid fa-plus text-xs"></i>
+                <span>เพิ่มครุภัณฑ์</span>
             </a>
             <?php endif; ?>
         </div>
@@ -360,398 +855,485 @@ include __DIR__ . '/../src/header.php';
     </form>
     <?php endif; ?>
 
-    <!-- Smart Exception Filter Pills -->
-    <div class="flex flex-wrap items-center gap-2">
-        <?php
-        $excPills = [
-            ['key' => 'all',               'icon' => 'fa-layer-group',          'label' => 'ครุภัณฑ์ทั้งหมด',          'cnt' => $totalAll],
-            ['key' => 'warranty_expiring', 'icon' => 'fa-shield-halved',        'label' => 'ใกล้หมดประกัน 60 วัน',      'cnt' => (int)($pillStats['warranty_60d'] ?? 0)],
-            ['key' => 'ber_high',          'icon' => 'fa-chart-pie',            'label' => 'ไม่คุ้มซ่อม / BER >= 50%',   'cnt' => count($berCandidateMap)],
-            ['key' => 'pm_cal_due',        'icon' => 'fa-compass-drafting',     'label' => 'ครบกำหนดสอบเทียบ 30 วัน',   'cnt' => $calDueCnt],
-            ['key' => 'low_value',         'icon' => 'fa-tags',                 'label' => 'ต่ำกว่าเกณฑ์ (< 10,000 บ.)', 'cnt' => (int)($pillStats['low_value_cnt'] ?? 0)],
-            ['key' => 'loaned',            'icon' => 'fa-hand-holding-medical', 'label' => 'กำลังถูกยืมใช้งาน',          'cnt' => (int)($pillStats['loaned_cnt'] ?? 0)],
-        ];
-        if ((int)($pillStats['grouped_cnt'] ?? 0) > 0) {
-            $excPills[] = ['key' => 'grouped_only', 'icon' => 'fa-object-ungroup', 'label' => 'แถวรวมหลายชิ้น (รอแตก /001..N)', 'cnt' => (int)$pillStats['grouped_cnt']];
-        }
-        foreach ($excPills as $ep):
-            $isExcOn = ($exception_filter === $ep['key']);
-        ?>
-        <a href="<?php echo h($buildFilterUrl(['exc' => $ep['key'], 'page' => ''])); ?>"
-           class="cc-btn cc-btn-sm <?php echo $isExcOn ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>">
-            <i class="fa-solid <?php echo h($ep['icon']); ?> text-xs"></i>
-            <span><?php echo h($ep['label']); ?></span>
-            <span class="pm-num text-xs opacity-80">(<?php echo number_format($ep['cnt']); ?>)</span>
-        </a>
-        <?php endforeach; ?>
-    </div>
+    <!-- 2) Unified Executive Workspace Card -->
+    <section class="al-workspace-card" aria-label="ตารางทะเบียนครุภัณฑ์และตัวกรอง">
+        <!-- Band 1: Single-Row Smart-View Exception Pills + Result Count -->
+        <div class="al-ws-top">
+            <div class="al-pill-strip" role="tablist" aria-label="มุมมองตรวจสอบครุภัณฑ์">
+                <?php
+                $excPills = [
+                    ['key' => 'all',               'label' => 'ทั้งหมด',                'cnt' => $totalAll],
+                    ['key' => 'warranty_expiring', 'label' => 'ใกล้หมดประกัน 60 วัน',    'cnt' => (int)($pillStats['warranty_60d'] ?? 0)],
+                    ['key' => 'ber_high',          'label' => 'ไม่คุ้มซ่อม / BER >= 50%', 'cnt' => count($berCandidateMap)],
+                    ['key' => 'pm_cal_due',        'label' => 'ครบสอบเทียบ 30 วัน',     'cnt' => $calDueCnt],
+                    ['key' => 'low_value',         'label' => 'ต่ำกว่าเกณฑ์',            'cnt' => (int)($pillStats['low_value_cnt'] ?? 0)],
+                    ['key' => 'loaned',            'label' => 'กำลังถูกยืมใช้งาน',        'cnt' => (int)($pillStats['loaned_cnt'] ?? 0)],
+                ];
+                if ((int)($pillStats['grouped_cnt'] ?? 0) > 0) {
+                    $excPills[] = ['key' => 'grouped_only', 'label' => 'แถวรวมรอแตก /001..N', 'cnt' => (int)$pillStats['grouped_cnt']];
+                }
+                foreach ($excPills as $ep):
+                    $isExcOn = ($exception_filter === $ep['key']);
+                ?>
+                <a href="<?php echo h($buildFilterUrl(['exc' => $ep['key'], 'page' => ''])); ?>"
+                   class="al-exc-pill <?php echo $isExcOn ? 'is-active' : ''; ?>"
+                   role="tab" aria-selected="<?php echo $isExcOn ? 'true' : 'false'; ?>">
+                    <span><?php echo h($ep['label']); ?></span>
+                    <span class="al-exc-badge pm-num"><?php echo number_format((int)$ep['cnt']); ?></span>
+                </a>
+                <?php endforeach; ?>
+            </div>
 
-    <!-- Category tabs -->
-    <div class="fl-tabs fl-tabs-scroll overflow-x-auto pb-1" role="tablist" aria-label="หมวดหมู่ครุภัณฑ์">
-        <?php
-        $catTabs = [['key' => 'all', 'label' => 'ทุกหมวด', 'icon' => 'fa-boxes-stacked', 'count' => $totalAll]];
-        foreach (assetCategories() as $catKey => $catLabel) {
-            $m = assetCategoryMeta($catKey);
-            $catTabs[] = ['key' => $catKey, 'label' => $m['label'], 'icon' => $m['icon'], 'count' => $cat_counts[$catKey] ?? 0];
-        }
-        foreach ($catTabs as $tab):
-            $active = ($category_filter === $tab['key']);
-        ?>
-        <a href="<?php echo h($buildFilterUrl(['category' => $tab['key'], 'page' => ''])); ?>"
-           class="shrink-0 <?php echo $active ? 'fl-on' : ''; ?>"
-           <?php echo $active ? 'aria-current="page"' : ''; ?>>
-            <i class="fa-solid <?php echo h($tab['icon']); ?> text-xs"></i>
-            <span><?php echo h($tab['label']); ?></span>
-            <span class="pm-num text-xs fl-tab-count">(<?php echo number_format((int)$tab['count']); ?>)</span>
-        </a>
-        <?php endforeach; ?>
-    </div>
+            <div class="flex items-center gap-2 text-xs fl-t-sub pm-num flex-shrink-0">
+                <span>พบ <strong class="fl-t-strong"><?php echo number_format($total); ?></strong> รายการ · หน้า <?php echo $page; ?>/<?php echo $total_pages; ?></span>
+                <?php if ($active_filters > 0): ?>
+                <span class="al-micro-chip is-accent"><?php echo $active_filters; ?> ตัวกรอง</span>
+                <a href="asset_list" class="fl-t-brand font-semibold hover:underline">ล้าง</a>
+                <?php endif; ?>
+            </div>
+        </div>
 
-    <!-- Search + dept + status filter -->
-    <div class="fl-box">
-        <div class="fl-box-body">
-            <form method="GET" action="asset_list" class="flex flex-col md:flex-row gap-3 md:items-end">
-                <?php if ($category_filter !== 'all'): ?><input type="hidden" name="category" value="<?php echo h($category_filter); ?>"><?php endif; ?>
-                <?php if ($exception_filter !== 'all'): ?><input type="hidden" name="exc" value="<?php echo h($exception_filter); ?>"><?php endif; ?>
-                <div class="flex-1 min-w-0">
-                    <label for="asset_search" class="cc-label">ค้นหาครุภัณฑ์</label>
-                    <input type="search" name="search" id="asset_search" value="<?php echo h($search); ?>"
-                           placeholder="ชื่อ, เลขครุภัณฑ์, S/N, ยี่ห้อ, สถานที่, ผู้รับผิดชอบ..."
-                           class="cc-input">
+        <!-- Band 2: Unified 1-Row Filter Bar (Search + Category Dropdown + Dept + Status + Actions) -->
+        <div class="al-ws-filters">
+            <form method="GET" action="asset_list" id="alFilterForm" class="al-filter-grid">
+                <?php if ($exception_filter !== 'all'): ?>
+                <input type="hidden" name="exc" value="<?php echo h($exception_filter); ?>">
+                <?php endif; ?>
+
+                <div class="al-filter-search-col">
+                    <label for="asset_search" class="al-field-lbl">ค้นหาครุภัณฑ์</label>
+                    <div class="al-search-wrap">
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                        <input type="search" name="search" id="asset_search" value="<?php echo h($search); ?>"
+                               placeholder="ค้นหาชื่อ, เลขครุภัณฑ์, S/N, ยี่ห้อ, ผู้รับผิดชอบ..."
+                               class="cc-input">
+                    </div>
                 </div>
-                <div class="md:w-52">
-                    <label for="asset_dept" class="cc-label">แผนก</label>
-                    <select name="dept" id="asset_dept" class="cc-select">
-                        <option value="all" <?php echo $dept_filter === 'all' ? 'selected' : ''; ?>>ทั้งหมด</option>
+
+                <div>
+                    <label for="asset_category" class="al-field-lbl">หมวดครุภัณฑ์</label>
+                    <select name="category" id="asset_category" class="cc-select al-auto-submit">
+                        <option value="all" <?php echo $category_filter === 'all' ? 'selected' : ''; ?>>ทุกหมวด (<?php echo number_format($totalAll); ?>)</option>
+                        <?php foreach (assetCategories() as $catKey => $catLabel):
+                            $cmOpt = assetCategoryMeta($catKey);
+                            $cCnt  = (int)($cat_counts[$catKey] ?? 0);
+                        ?>
+                        <option value="<?php echo h($catKey); ?>" <?php echo $category_filter === $catKey ? 'selected' : ''; ?>>
+                            <?php echo h($cmOpt['label']); ?> (<?php echo number_format($cCnt); ?>)
+                        </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="asset_dept" class="al-field-lbl">แผนก / หน่วยงาน</label>
+                    <select name="dept" id="asset_dept" class="cc-select al-auto-submit">
+                        <option value="all" <?php echo $dept_filter === 'all' ? 'selected' : ''; ?>>ทุกแผนก</option>
                         <?php if ($unassignedCount > 0): ?>
-                        <option value="unassigned" <?php echo $dept_filter === 'unassigned' ? 'selected' : ''; ?>>ยังไม่ระบุแผนก (<?php echo $unassignedCount; ?>)</option>
+                        <option value="unassigned" <?php echo $dept_filter === 'unassigned' ? 'selected' : ''; ?>>ยังไม่ระบุแผนก (<?php echo number_format($unassignedCount); ?>)</option>
                         <?php endif; ?>
                         <?php foreach ($departments as $d):
-                            $c = $dept_counts[(int)$d['id']] ?? 0; ?>
-                        <option value="<?php echo (int)$d['id']; ?>" <?php echo $dept_filter === (string)$d['id'] ? 'selected' : ''; ?>><?php echo h($d['name']); ?> (<?php echo $c; ?>)</option>
+                            $dCnt = (int)($dept_counts[(int)$d['id']] ?? 0);
+                        ?>
+                        <option value="<?php echo (int)$d['id']; ?>" <?php echo $dept_filter === (string)$d['id'] ? 'selected' : ''; ?>>
+                            <?php echo h($d['name']); ?> (<?php echo number_format($dCnt); ?>)
+                        </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="md:w-44">
-                    <label for="asset_status" class="cc-label">สถานะ</label>
-                    <select name="status" id="asset_status" class="cc-select">
-                        <option value="all" <?php echo $status_filter === 'all' ? 'selected' : ''; ?>>ทั้งหมด</option>
+
+                <div>
+                    <label for="asset_status" class="al-field-lbl">สถานะ</label>
+                    <select name="status" id="asset_status" class="cc-select al-auto-submit">
+                        <option value="all" <?php echo $status_filter === 'all' ? 'selected' : ''; ?>>ทุกสถานะ</option>
                         <?php foreach ($validStatuses as $s):
-                            $count = $status_counts[$s] ?? 0; ?>
-                        <option value="<?php echo h($s); ?>" <?php echo $status_filter === $s ? 'selected' : ''; ?>><?php echo h($s); ?> (<?php echo $count; ?>)</option>
+                            $sCnt = (int)($status_counts[$s] ?? 0);
+                        ?>
+                        <option value="<?php echo h($s); ?>" <?php echo $status_filter === $s ? 'selected' : ''; ?>>
+                            <?php echo h($s); ?> (<?php echo number_format($sCnt); ?>)
+                        </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="flex gap-2">
+
+                <div class="flex items-center gap-1.5">
                     <button type="submit" class="cc-btn cc-btn-primary">
-                        <i class="fa-solid fa-magnifying-glass text-xs"></i> ค้นหา
+                        <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        <span>ค้นหา</span>
                     </button>
-                    <a href="asset_list" class="cc-btn cc-btn-ghost">
-                        <i class="fa-solid fa-rotate-left text-xs"></i> ล้าง
+                    <a href="asset_list" class="al-reset-btn" title="ล้างตัวกรองทั้งหมด" aria-label="ล้างตัวกรองทั้งหมด">
+                        <i class="fa-solid fa-rotate-left text-xs"></i>
                     </a>
                 </div>
             </form>
         </div>
-    </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-2 text-sm fl-t-sub">
-        <p>
-            พบทั้งหมด <span class="font-semibold fl-t-strong pm-num"><?php echo number_format($total); ?></span> รายการ
-            <?php if ($search !== ''): ?> สำหรับ "<?php echo h($search); ?>"<?php endif; ?>
-            <?php if ($active_filters > 0): ?>
-                <span class="mx-1">·</span>
-                <span class="fl-status fl-tone-brand"><?php echo $active_filters; ?> ตัวกรอง</span>
-                <a href="asset_list" class="ml-1 fl-t-brand hover:underline">ล้างตัวกรอง</a>
-            <?php endif; ?>
-        </p>
-        <span class="text-xs fl-t-sub"><i class="fa-solid fa-square-check"></i> ติ๊กช่องหน้ารายการเพื่อพิมพ์สติกเกอร์ QR หรือโอนย้ายข้ามแผนกเป็นกลุ่ม</span>
-    </div>
+        <!-- Band 3: Contextual Bulk Action Bar (Shown Only When Rows Checked) -->
+        <div id="astBatchBar" class="al-batch-strip hidden no-print" hidden>
+            <div class="flex items-center gap-2.5 text-xs font-bold fl-t-strong">
+                <span class="al-cat-tile" style="width:28px;height:28px;font-size:11px;"><i class="fa-solid fa-check-double"></i></span>
+                <span>เลือกไว้ <strong id="astBatchCount" class="pm-num fl-t-brand text-sm">0</strong> รายการ</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="astBatchQrBtn" class="cc-btn cc-btn-ghost cc-btn-sm">
+                    <i class="fa-solid fa-qrcode text-xs"></i> พิมพ์สติกเกอร์ QR ที่เลือก
+                </button>
+                <?php if ($canAssetManage): ?>
+                <button type="button" id="astBatchTransferBtn" class="cc-btn cc-btn-primary cc-btn-sm">
+                    <i class="fa-solid fa-people-carry-box text-xs"></i> โอนย้ายแผนกที่เลือก (อค.)
+                </button>
+                <?php endif; ?>
+                <button type="button" id="astBatchClearBtn" class="cc-btn cc-btn-ghost cc-btn-sm">ยกเลิก</button>
+            </div>
+        </div>
 
-    <!-- ============= Desktop table view (md+) ============= -->
-    <div class="hidden md:block fl-box">
-        <div class="fl-table-wrap">
-            <table class="fl-table">
-                <thead>
-                    <tr>
-                        <th style="width:2.5rem;"><input type="checkbox" id="astCheckAllPage" title="เลือกทั้งหน้านี้"></th>
-                        <th>ชื่อครุภัณฑ์ / ความเสี่ยง / ประกัน</th>
-                        <th>เลขครุภัณฑ์</th>
-                        <th>แผนก / ที่ตั้ง / ผู้ดูแล</th>
-                        <th class="fl-num">ราคาทุน / มูลค่าบัญชี</th>
-                        <th>สถานะ</th>
-                        <th class="text-right">การจัดการ</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($assets)): ?>
-                    <tr>
-                        <td colspan="7">
-                            <div class="fl-empty">
-                                <i class="fa-regular fa-folder-open"></i>
-                                <?php if ($active_filters > 0): ?>
-                                <b>ไม่พบครุภัณฑ์ที่ตรงกับตัวกรอง</b>
-                                <a href="asset_list" class="cc-btn cc-btn-ghost cc-btn-sm mt-2">
-                                    <i class="fa-solid fa-rotate-left text-xs"></i> ล้างตัวกรอง
-                                </a>
-                                <?php else: ?>
-                                <b>ยังไม่มีข้อมูลครุภัณฑ์ในระบบ</b>
-                                <?php if ($canAssetManage): ?>
-                                <a href="asset_form" class="cc-btn cc-btn-primary cc-btn-sm mt-2">
-                                    <i class="fa-solid fa-plus text-xs"></i> เพิ่มครุภัณฑ์ตัวแรก
-                                </a>
-                                <?php endif; ?>
-                                <?php endif; ?>
-                            </div>
-                        </td>
-                    </tr>
-                    <?php else: foreach ($assets as $a):
-                        $aid     = (int)$a['id'];
-                        $cm      = assetCategoryMeta($a['category']);
-                        $sm      = assetStatusMeta($a['status']);
-                        $stTone  = $assetToneMap[$a['status']] ?? 'fl-tone-neutral';
-                        $actReps = $activeRepairsByAsset[$aid] ?? 0;
-                        $riskKey = (string)($a['risk_level'] ?? 'non_medical');
-                        $loanKey = (string)($a['loan_status'] ?? 'none');
-                        $wExp    = $a['warranty_expiry'] ?? null;
-                        $inWarr  = (!empty($wExp) && $wExp >= $todayStr);
-                        $wSoon   = ($inWarr && $wExp <= $in60dStr);
-                        $berInfo = $berCandidateMap[$aid] ?? null;
-                    ?>
-                    <tr>
-                        <td>
-                            <input type="checkbox" class="ast-row-cb" value="<?php echo $aid; ?>" data-status="<?php echo h($a['status']); ?>">
-                        </td>
-                        <td>
-                            <div class="flex items-start gap-3">
-                                <div class="w-9 h-9 rounded-lg fl-bg-sunken flex items-center justify-center flex-shrink-0 fl-t-brand">
-                                    <i class="fa-solid <?php echo h($cm['icon']); ?> text-sm"></i>
-                                </div>
-                                <div class="min-w-0">
-                                    <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="text-sm font-semibold fl-t-strong hover:underline block truncate">
-                                        <?php echo h($a['name']); ?>
+        <!-- Band 4A: Desktop Data Table (md+) -->
+        <div class="hidden md:block fl-box" style="border:0;border-radius:0;box-shadow:none;background:transparent;">
+            <div class="overflow-x-auto">
+                <table class="al-table">
+                    <thead>
+                        <tr>
+                            <th style="width:42px;">
+                                <input type="checkbox" id="astCheckAllPage" title="เลือกรายการทั้งหน้านี้เพื่อพิมพ์ QR หรือโอนย้ายกลุ่ม">
+                            </th>
+                            <th>รายการครุภัณฑ์</th>
+                            <th>เลขครุภัณฑ์</th>
+                            <th>หน่วยงาน / ผู้ดูแล</th>
+                            <th class="al-th-right">ราคาทุน / มูลค่าบัญชี</th>
+                            <th>สถานะ</th>
+                            <th class="al-th-right">การจัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (empty($assets)): ?>
+                        <tr>
+                            <td colspan="7">
+                                <div class="fl-empty py-10">
+                                    <i class="fa-regular fa-folder-open"></i>
+                                    <?php if ($active_filters > 0): ?>
+                                    <b>ไม่พบครุภัณฑ์ที่ตรงกับตัวกรอง</b>
+                                    <a href="asset_list" class="cc-btn cc-btn-ghost cc-btn-sm mt-2">
+                                        <i class="fa-solid fa-rotate-left text-xs"></i> ล้างตัวกรอง
                                     </a>
-                                    <div class="text-xs fl-t-sub">
-                                        <?php echo h($a['category_name'] ?? $cm['label']); ?>
-                                        <?php if (!empty($a['serial_number'])): ?> · <span class="font-mono">S/N: <?php echo h($a['serial_number']); ?></span><?php endif; ?>
-                                        <?php if ((int)($a['quantity'] ?? 1) > 1): ?>
-                                            · <span class="fl-status fl-tone-warn pm-num">รวม <?php echo (int)$a['quantity']; ?> ชิ้น</span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="flex flex-wrap items-center gap-1 mt-1">
-                                        <?php if (isset($riskBadgeMap[$riskKey])): ?>
-                                            <span class="fl-status <?php echo h($riskBadgeMap[$riskKey]['tone']); ?> text-[11px]">
-                                                <i class="fa-solid fa-heart-pulse"></i> <?php echo h($riskBadgeMap[$riskKey]['label']); ?>
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if (($a['asset_class'] ?? '') === 'low_value'): ?>
-                                            <span class="fl-status fl-tone-neutral text-[11px]">ต่ำกว่าเกณฑ์</span>
-                                        <?php endif; ?>
-                                        <?php if ($inWarr): ?>
-                                            <span class="fl-status <?php echo $wSoon ? 'fl-tone-warn' : 'fl-tone-ok'; ?> text-[11px]">
-                                                <i class="fa-solid fa-shield-halved"></i> ประกันถึง <?php echo h(thaiDate($wExp, false)); ?>
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if ($berInfo !== null && (float)$berInfo['ber_percent'] >= 50.0): ?>
-                                            <span class="fl-status fl-tone-bad text-[11px]">
-                                                <i class="fa-solid fa-triangle-exclamation"></i> BER <?php echo h($berInfo['ber_percent']); ?>%
-                                            </span>
-                                        <?php endif; ?>
-                                        <?php if ($actReps > 0):
-                                            $repairLookupQ = !empty($a['asset_code']) ? $a['asset_code'] : $a['name'];
-                                        ?>
-                                            <a href="repair_list?<?php echo h(http_build_query(['q' => $repairLookupQ])); ?>" class="fl-status fl-tone-warn text-[11px]">
-                                                <i class="fa-solid fa-screwdriver-wrench"></i> กำลังซ่อม <?php echo $actReps; ?>
+                                    <?php else: ?>
+                                    <b>ยังไม่มีข้อมูลครุภัณฑ์ในระบบ</b>
+                                    <?php if ($canAssetManage): ?>
+                                    <a href="asset_form" class="cc-btn cc-btn-primary cc-btn-sm mt-2">
+                                        <i class="fa-solid fa-plus text-xs"></i> เพิ่มครุภัณฑ์ตัวแรก
+                                    </a>
+                                    <?php endif; ?>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php else: foreach ($assets as $a):
+                            $aid       = (int)$a['id'];
+                            $cm        = assetCategoryMeta($a['category']);
+                            $sm        = assetStatusMeta($a['status']);
+                            $stPillCls = $statusPillClassMap[$a['status']] ?? 'st-muted';
+                            $actReps   = (int)($activeRepairsByAsset[$aid] ?? 0);
+                            $riskKey   = (string)($a['risk_level'] ?? 'non_medical');
+                            $loanKey   = (string)($a['loan_status'] ?? 'none');
+                            $wExp      = $a['warranty_expiry'] ?? null;
+                            $inWarr    = (!empty($wExp) && $wExp >= $todayStr);
+                            $wSoon     = ($inWarr && $wExp <= $in60dStr);
+                            $berInfo   = $berCandidateMap[$aid] ?? null;
+
+                            $codeClean = trim((string)($a['asset_code'] ?? ''));
+                            if ($codeClean === '-' || $codeClean === '—') $codeClean = '';
+                            $snClean   = trim((string)($a['serial_number'] ?? ''));
+                            if ($snClean === '-' || $snClean === '—') $snClean = '';
+                            $locClean  = trim((string)($a['location'] ?? ''));
+                            if ($locClean === '-' || $locClean === '—') $locClean = '';
+                            $respClean = trim((string)($a['responsible_person'] ?? ''));
+                            if ($respClean === '-' || $respClean === '—') $respClean = '';
+                        ?>
+                        <tr>
+                            <td>
+                                <input type="checkbox" class="ast-row-cb" value="<?php echo $aid; ?>" data-status="<?php echo h($a['status']); ?>">
+                            </td>
+                            <td>
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span class="al-cat-tile" aria-hidden="true">
+                                        <i class="fa-solid <?php echo h($cm['icon']); ?>"></i>
+                                    </span>
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="text-sm font-semibold fl-t-strong hover:underline truncate max-w-xs">
+                                                <?php echo h($a['name']); ?>
                                             </a>
-                                        <?php endif; ?>
+                                            <?php if ((int)($a['quantity'] ?? 1) > 1): ?>
+                                            <span class="al-micro-chip is-warn pm-num">รวม <?php echo (int)$a['quantity']; ?> ชิ้น</span>
+                                            <?php endif; ?>
+                                            <?php if ($actReps > 0):
+                                                $repairLookupQ = $codeClean !== '' ? $codeClean : $a['name'];
+                                            ?>
+                                            <a href="repair_list?<?php echo h(http_build_query(['q' => $repairLookupQ])); ?>" class="al-micro-chip is-warn pm-num" title="คลิกเพื่อดูใบงานซ่อมที่ค้างอยู่">
+                                                <i class="fa-solid fa-screwdriver-wrench text-[9px]"></i> ซ่อมค้าง <?php echo $actReps; ?>
+                                            </a>
+                                            <?php endif; ?>
+                                            <?php if ($berInfo !== null && (float)$berInfo['ber_percent'] >= 50.0): ?>
+                                            <span class="al-micro-chip is-bad pm-num">BER <?php echo h($berInfo['ber_percent']); ?>%</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-1.5 text-xs fl-t-sub mt-0.5">
+                                            <span><?php echo h($cm['label']); ?></span>
+                                            <?php if ($snClean !== ''): ?>
+                                            <span>·</span>
+                                            <span class="font-mono pm-num">S/N <?php echo h($snClean); ?></span>
+                                            <?php endif; ?>
+                                            <?php if (isset($riskBadgeMap[$riskKey])): ?>
+                                            <span>·</span>
+                                            <span class="al-micro-chip"><?php echo h($riskBadgeMap[$riskKey]['label']); ?></span>
+                                            <?php endif; ?>
+                                            <?php if (($a['asset_class'] ?? '') === 'low_value'): ?>
+                                            <span>·</span>
+                                            <span>ต่ำกว่าเกณฑ์</span>
+                                            <?php endif; ?>
+                                            <?php if ($inWarr): ?>
+                                            <span>·</span>
+                                            <span class="al-micro-chip <?php echo $wSoon ? 'is-warn' : 'is-accent'; ?> pm-num">
+                                                <i class="fa-solid fa-shield-halved text-[9px]"></i> ประกัน <?php echo h(thaiDate($wExp, false)); ?>
+                                            </span>
+                                            <?php endif; ?>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
-                        </td>
-                        <td>
-                            <span class="inline-flex font-mono px-2 py-1 rounded-md fl-bg-sunken fl-t-strong text-xs pm-num">
-                                <?php echo h($a['asset_code'] ?? '-'); ?>
-                            </span>
-                        </td>
-                        <td>
-                            <?php if (!empty($a['department_name'])): ?>
-                                <span class="fl-status fl-tone-info">
-                                    <i class="fa-solid fa-sitemap text-[10px]"></i> <?php echo h($a['department_name']); ?>
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <?php if ($codeClean !== ''): ?>
+                                <span class="al-code-pill font-mono pm-num"><?php echo h($codeClean); ?></span>
+                                <?php else: ?>
+                                <span class="text-xs fl-t-sub">ไม่ระบุรหัส</span>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <?php if (!empty($a['department_name'])): ?>
+                                    <span class="al-dept-chip">
+                                        <i class="fa-solid fa-sitemap text-[10px] fl-t-sub"></i>
+                                        <span><?php echo h($a['department_name']); ?></span>
+                                    </span>
+                                    <?php else: ?>
+                                    <span class="al-dept-chip is-unassigned">ยังไม่ระบุแผนก</span>
+                                    <?php endif; ?>
+                                    <?php if ($locClean !== ''): ?>
+                                    <span class="text-xs fl-t-strong"><?php echo h($locClean); ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if ($respClean !== ''): ?>
+                                <p class="text-xs fl-t-sub mt-1 truncate max-w-xs"><?php echo h($respClean); ?></p>
+                                <?php endif; ?>
+                            </td>
+                            <td class="pm-num-r whitespace-nowrap">
+                                <?php if ($a['price'] !== null && (float)$a['price'] > 0): ?>
+                                <div class="text-xs font-bold fl-t-strong"><?php echo number_format((float)$a['price'], 2); ?></div>
+                                <div class="text-[11px] fl-t-sub mt-0.5">BV <?php echo number_format((float)$a['current_book_value'], 2); ?></div>
+                                <?php else: ?>
+                                <span class="text-xs fl-t-sub">ไม่ระบุราคา</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <span class="al-status-pill <?php echo h($stPillCls); ?>">
+                                    <span class="al-status-dot" aria-hidden="true"></span>
+                                    <span><?php echo h($sm['label']); ?></span>
                                 </span>
-                            <?php else: ?>
-                                <span class="fl-status fl-tone-warn">ยังไม่ระบุแผนก</span>
-                            <?php endif; ?>
-                            <p class="text-xs fl-t-strong mt-1"><?php echo h($a['location'] ?? '-'); ?></p>
-                            <p class="text-xs fl-t-sub"><?php echo h($a['responsible_person'] ?: '—'); ?></p>
-                        </td>
-                        <td class="pm-num-r text-xs">
-                            <?php if ($a['price'] !== null && (float)$a['price'] > 0): ?>
-                                <div class="font-semibold fl-t-strong"><?php echo number_format((float)$a['price'], 2); ?></div>
-                                <div class="fl-t-sub">BV: <?php echo number_format((float)$a['current_book_value'], 2); ?></div>
-                            <?php else: ?>
-                                <span class="fl-t-sub">-</span>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <span class="fl-status <?php echo h($stTone); ?>">
-                                <i class="fa-solid <?php echo h($sm['icon']); ?> text-[10px]"></i> <?php echo h($sm['label']); ?>
-                            </span>
-                            <?php if (isset($loanBadgeMap[$loanKey])): ?>
+                                <?php if (isset($loanBadgeMap[$loanKey])): ?>
                                 <div class="mt-1">
-                                    <span class="fl-status <?php echo h($loanBadgeMap[$loanKey]['tone']); ?> text-[11px]">
-                                        <i class="fa-solid fa-hand-holding-medical"></i> <?php echo h($loanBadgeMap[$loanKey]['label']); ?>
+                                    <span class="al-micro-chip is-accent">
+                                        <i class="fa-solid fa-hand-holding-medical text-[9px]"></i> <?php echo h($loanBadgeMap[$loanKey]['label']); ?>
                                     </span>
                                 </div>
-                            <?php endif; ?>
-                        </td>
-                        <td class="text-right">
-                            <div class="inline-flex justify-end gap-1.5">
-                                <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="cc-btn cc-btn-ghost cc-btn-sm" title="สมุดพกครุภัณฑ์ 360 องศา">
-                                    <i class="fa-solid fa-book-medical text-xs"></i>
-                                </a>
-                                <?php if ($canAssetManage): ?>
-                                <a href="asset_form?action=edit&id=<?php echo $aid; ?>" class="cc-btn cc-btn-ghost cc-btn-sm" title="แก้ไขข้อมูลครุภัณฑ์">
-                                    <i class="fa-solid fa-pen text-xs"></i>
-                                </a>
                                 <?php endif; ?>
-                                <a href="asset_qr?id=<?php echo $aid; ?>" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm" title="พิมพ์สติกเกอร์ QR Code">
-                                    <i class="fa-solid fa-qrcode text-xs"></i>
-                                </a>
-                                <?php if ($a['status'] !== 'จำหน่าย' && can('repair.repair.create')): ?>
-                                <a href="repair?asset_id=<?php echo $aid; ?>" class="cc-btn cc-btn-ghost cc-btn-sm" title="แจ้งซ่อมครุภัณฑ์">
-                                    <i class="fa-solid fa-screwdriver-wrench text-xs"></i>
-                                </a>
-                                <?php endif; ?>
-                                <?php if ($canAssetManage && $a['status'] !== 'จำหน่าย'): ?>
-                                <button type="button" class="delete-btn cc-btn cc-btn-danger cc-btn-sm"
-                                        title="ลบครุภัณฑ์"
-                                        data-asset-id="<?php echo $aid; ?>"
-                                        data-asset-name="<?php echo h($a['name']); ?>"
-                                        data-asset-code="<?php echo h($a['asset_code'] ?? '-'); ?>">
-                                    <i class="fa-solid fa-trash text-xs"></i>
-                                </button>
-                                <?php endif; ?>
-                            </div>
-                        </td>
-                    </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
+                            </td>
+                            <td class="text-right whitespace-nowrap">
+                                <div class="al-actions-group">
+                                    <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="al-act-btn" title="ดูสมุดพกครุภัณฑ์ 360 องศา" aria-label="ดูสมุดพกครุภัณฑ์">
+                                        <i class="fa-solid fa-book-medical"></i>
+                                    </a>
+                                    <?php if ($canAssetManage): ?>
+                                    <a href="asset_form?action=edit&id=<?php echo $aid; ?>" class="al-act-btn" title="แก้ไขข้อมูลครุภัณฑ์" aria-label="แก้ไขครุภัณฑ์">
+                                        <i class="fa-solid fa-pen"></i>
+                                    </a>
+                                    <?php endif; ?>
+                                    <a href="asset_qr?id=<?php echo $aid; ?>" target="_blank" class="al-act-btn" title="พิมพ์สติกเกอร์ QR Code" aria-label="พิมพ์ QR Code">
+                                        <i class="fa-solid fa-qrcode"></i>
+                                    </a>
+                                    <?php if ($a['status'] !== 'จำหน่าย' && can('repair.repair.create')): ?>
+                                    <a href="repair?asset_id=<?php echo $aid; ?>" class="al-act-btn" title="แจ้งซ่อมครุภัณฑ์" aria-label="แจ้งซ่อม">
+                                        <i class="fa-solid fa-screwdriver-wrench"></i>
+                                    </a>
+                                    <?php endif; ?>
+                                    <?php if ($canAssetManage && $a['status'] !== 'จำหน่าย'): ?>
+                                    <button type="button" class="delete-btn al-act-btn al-act-del"
+                                            title="ลบครุภัณฑ์" aria-label="ลบครุภัณฑ์"
+                                            data-asset-id="<?php echo $aid; ?>"
+                                            data-asset-name="<?php echo h($a['name']); ?>"
+                                            data-asset-code="<?php echo h($codeClean !== '' ? $codeClean : 'ไม่ระบุ'); ?>">
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
         </div>
-    </div>
 
-    <!-- ============= Mobile card view (< md) ============= -->
-    <div class="md:hidden space-y-3">
-        <?php if (empty($assets)): ?>
-        <div class="fl-box">
-            <div class="fl-empty">
+        <!-- Band 4B: Mobile Card List (< md) -->
+        <div class="md:hidden al-mob-list">
+            <?php if (empty($assets)): ?>
+            <div class="fl-empty py-8">
                 <i class="fa-regular fa-folder-open"></i>
                 <b>ไม่พบข้อมูลครุภัณฑ์</b>
             </div>
-        </div>
-        <?php else: foreach ($assets as $a):
-            $aid     = (int)$a['id'];
-            $cm      = assetCategoryMeta($a['category']);
-            $sm      = assetStatusMeta($a['status']);
-            $stTone  = $assetToneMap[$a['status']] ?? 'fl-tone-neutral';
-            $loanKey = (string)($a['loan_status'] ?? 'none');
-        ?>
-        <div class="fl-box">
-            <div class="fl-box-body space-y-2.5">
-                <div class="flex items-start gap-3">
+            <?php else: foreach ($assets as $a):
+                $aid       = (int)$a['id'];
+                $cm        = assetCategoryMeta($a['category']);
+                $sm        = assetStatusMeta($a['status']);
+                $stPillCls = $statusPillClassMap[$a['status']] ?? 'st-muted';
+                $loanKey   = (string)($a['loan_status'] ?? 'none');
+                $codeClean = trim((string)($a['asset_code'] ?? ''));
+                if ($codeClean === '-' || $codeClean === '—') $codeClean = '';
+                $locClean  = trim((string)($a['location'] ?? ''));
+                if ($locClean === '-' || $locClean === '—') $locClean = '';
+                $respClean = trim((string)($a['responsible_person'] ?? ''));
+                if ($respClean === '-' || $respClean === '—') $respClean = '';
+            ?>
+            <div class="al-mob-card space-y-2.5">
+                <div class="flex items-start gap-2.5">
                     <input type="checkbox" class="ast-row-cb mt-1" value="<?php echo $aid; ?>">
+                    <span class="al-cat-tile" style="width:32px;height:32px;font-size:12px;" aria-hidden="true">
+                        <i class="fa-solid <?php echo h($cm['icon']); ?>"></i>
+                    </span>
                     <div class="flex-1 min-w-0">
                         <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="text-sm font-semibold fl-t-strong block truncate"><?php echo h($a['name']); ?></a>
-                        <p class="text-xs fl-t-sub font-mono pm-num"><?php echo h($a['asset_code'] ?? '-'); ?></p>
+                        <p class="text-xs fl-t-sub truncate">
+                            <?php echo h($cm['label']); ?>
+                            <?php if ($codeClean !== ''): ?> · <span class="font-mono pm-num"><?php echo h($codeClean); ?></span><?php endif; ?>
+                        </p>
                     </div>
-                    <span class="fl-status <?php echo h($stTone); ?>">
-                        <i class="fa-solid <?php echo h($sm['icon']); ?> text-[10px]"></i> <?php echo h($sm['label']); ?>
+                    <span class="al-status-pill <?php echo h($stPillCls); ?>">
+                        <span class="al-status-dot" aria-hidden="true"></span>
+                        <span><?php echo h($sm['label']); ?></span>
                     </span>
                 </div>
-                <div class="text-xs fl-t-sub space-y-1">
-                    <div><i class="fa-solid fa-sitemap w-4"></i> <?php echo h($a['department_name'] ?? 'ยังไม่ระบุแผนก'); ?> · <?php echo h($a['location'] ?? '-'); ?></div>
-                    <div><i class="fa-regular fa-user w-4"></i> <?php echo h($a['responsible_person'] ?: '—'); ?></div>
-                    <?php if (isset($loanBadgeMap[$loanKey])): ?>
-                        <span class="fl-status <?php echo h($loanBadgeMap[$loanKey]['tone']); ?>"><?php echo h($loanBadgeMap[$loanKey]['label']); ?></span>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs fl-t-sub">
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span class="al-dept-chip <?php echo empty($a['department_name']) ? 'is-unassigned' : ''; ?>">
+                            <i class="fa-solid fa-sitemap text-[10px]"></i>
+                            <span><?php echo h($a['department_name'] ?? 'ยังไม่ระบุแผนก'); ?></span>
+                        </span>
+                        <?php if ($locClean !== ''): ?>
+                        <span class="fl-t-strong"><?php echo h($locClean); ?></span>
+                        <?php endif; ?>
+                        <?php if ($respClean !== ''): ?>
+                        <span>· <?php echo h($respClean); ?></span>
+                        <?php endif; ?>
+                    </div>
+                    <?php if ($a['price'] !== null && (float)$a['price'] > 0): ?>
+                    <strong class="fl-t-strong pm-num"><?php echo number_format((float)$a['price'], 2); ?> บ.</strong>
                     <?php endif; ?>
                 </div>
-                <div class="flex flex-wrap gap-1.5 pt-1">
-                    <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="flex-1 asset-mob-btn cc-btn cc-btn-ghost cc-btn-sm">
-                        <i class="fa-solid fa-book-medical text-xs"></i> สมุดพก
+
+                <?php if (isset($loanBadgeMap[$loanKey])): ?>
+                <div>
+                    <span class="al-micro-chip is-accent"><?php echo h($loanBadgeMap[$loanKey]['label']); ?></span>
+                </div>
+                <?php endif; ?>
+
+                <div class="flex items-center justify-between gap-2 pt-2 border-t fl-bd">
+                    <a href="<?php echo h(publicUrl('pm/asset/detail?asset_id=' . $aid)); ?>" class="cc-btn cc-btn-ghost cc-btn-sm flex-1">
+                        <i class="fa-solid fa-book-medical text-xs"></i> สมุดพก 360
                     </a>
-                    <?php if ($canAssetManage): ?>
-                    <a href="asset_form?action=edit&id=<?php echo $aid; ?>" class="flex-1 asset-mob-btn cc-btn cc-btn-ghost cc-btn-sm">
-                        <i class="fa-solid fa-pen text-xs"></i> แก้ไข
-                    </a>
-                    <?php endif; ?>
-                    <a href="asset_qr?id=<?php echo $aid; ?>" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm">
-                        <i class="fa-solid fa-qrcode text-xs"></i> QR
-                    </a>
+                    <div class="al-actions-group">
+                        <?php if ($canAssetManage): ?>
+                        <a href="asset_form?action=edit&id=<?php echo $aid; ?>" class="al-act-btn" title="แก้ไข" aria-label="แก้ไข">
+                            <i class="fa-solid fa-pen"></i>
+                        </a>
+                        <?php endif; ?>
+                        <a href="asset_qr?id=<?php echo $aid; ?>" target="_blank" class="al-act-btn" title="พิมพ์ QR" aria-label="พิมพ์ QR">
+                            <i class="fa-solid fa-qrcode"></i>
+                        </a>
+                        <?php if ($a['status'] !== 'จำหน่าย' && can('repair.repair.create')): ?>
+                        <a href="repair?asset_id=<?php echo $aid; ?>" class="al-act-btn" title="แจ้งซ่อม" aria-label="แจ้งซ่อม">
+                            <i class="fa-solid fa-screwdriver-wrench"></i>
+                        </a>
+                        <?php endif; ?>
+                        <?php if ($canAssetManage && $a['status'] !== 'จำหน่าย'): ?>
+                        <button type="button" class="delete-btn al-act-btn al-act-del"
+                                title="ลบครุภัณฑ์" aria-label="ลบครุภัณฑ์"
+                                data-asset-id="<?php echo $aid; ?>"
+                                data-asset-name="<?php echo h($a['name']); ?>"
+                                data-asset-code="<?php echo h($codeClean !== '' ? $codeClean : 'ไม่ระบุ'); ?>">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
+            <?php endforeach; endif; ?>
         </div>
-        <?php endforeach; endif; ?>
-    </div>
 
-    <!-- Sticky Batch Action Bar -->
-    <div id="astBatchBar" class="ast-batch-bar p-3.5 hidden flex flex-wrap items-center justify-between gap-3 no-print">
-        <div class="flex items-center gap-2 text-sm font-bold fl-t-strong">
-            <span class="fl-tile fl-tone-brand" style="width:32px;height:32px;font-size:13px;"><i class="fa-solid fa-check-double"></i></span>
-            <span>เลือกไว้ <span id="astBatchCount" class="pm-num fl-t-brand">0</span> รายการ</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="astBatchQrBtn" class="cc-btn cc-btn-ghost cc-btn-sm">
-                <i class="fa-solid fa-qrcode"></i> พิมพ์สติกเกอร์ QR ที่เลือก
-            </button>
-            <?php if ($canAssetManage): ?>
-            <button type="button" id="astBatchTransferBtn" class="cc-btn cc-btn-primary cc-btn-sm">
-                <i class="fa-solid fa-people-carry-box"></i> โอนย้ายแผนกที่เลือก (อค.)
-            </button>
+        <!-- Band 5: Unified Card Footer Pagination -->
+        <div class="al-ws-foot">
+            <p class="text-xs fl-t-sub pm-num">
+                <?php if ($total > 0): ?>
+                แสดง <strong class="fl-t-strong"><?php echo number_format($showFrom); ?>–<?php echo number_format($showTo); ?></strong> จาก <strong class="fl-t-strong"><?php echo number_format($total); ?></strong> รายการ (หน้า <?php echo $page; ?> / <?php echo $total_pages; ?>)
+                <?php else: ?>
+                พบ 0 รายการ
+                <?php endif; ?>
+            </p>
+            <?php if ($total_pages > 1): ?>
+            <nav class="inline-flex flex-wrap items-center gap-1" aria-label="เปลี่ยนหน้าทะเบียนครุภัณฑ์">
+                <?php $pageLink = fn(int $p): string => $buildFilterUrl(['page' => $p > 1 ? $p : '']); ?>
+                <a href="<?php echo $page > 1 ? h($pageLink($page - 1)) : '#'; ?>"
+                   class="al-page-btn <?php echo $page > 1 ? '' : 'is-disabled'; ?>" aria-label="หน้าก่อนหน้า">
+                    <i class="fa-solid fa-chevron-left text-[10px]"></i>
+                </a>
+                <?php
+                $startP = max(1, $page - 2);
+                $endP   = min($total_pages, $page + 2);
+                if ($startP > 1) {
+                    echo '<a href="' . h($pageLink(1)) . '" class="al-page-btn pm-num">1</a>';
+                    if ($startP > 2) { echo '<span class="px-1 text-xs fl-t-sub">...</span>'; }
+                }
+                for ($p = $startP; $p <= $endP; $p++):
+                    $active = ($p === $page);
+                ?>
+                <a href="<?php echo h($pageLink($p)); ?>"
+                   class="al-page-btn pm-num <?php echo $active ? 'is-active' : ''; ?>"
+                   <?php echo $active ? 'aria-current="page"' : ''; ?>><?php echo $p; ?></a>
+                <?php endfor; ?>
+                <?php if ($endP < $total_pages) {
+                    if ($endP < $total_pages - 1) { echo '<span class="px-1 text-xs fl-t-sub">...</span>'; }
+                    echo '<a href="' . h($pageLink($total_pages)) . '" class="al-page-btn pm-num">' . $total_pages . '</a>';
+                } ?>
+                <a href="<?php echo $page < $total_pages ? h($pageLink($page + 1)) : '#'; ?>"
+                   class="al-page-btn <?php echo $page < $total_pages ? '' : 'is-disabled'; ?>" aria-label="หน้าถัดไป">
+                    <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                </a>
+            </nav>
             <?php endif; ?>
-            <button type="button" id="astBatchClearBtn" class="cc-btn cc-btn-ghost cc-btn-sm">ยกเลิกการเลือก</button>
         </div>
-    </div>
-
-    <?php if ($total_pages > 1): ?>
-    <div class="flex items-center justify-between gap-3 flex-wrap">
-        <p class="text-xs fl-t-sub pm-num">
-            หน้า <?php echo $page; ?> จาก <?php echo $total_pages; ?>
-            <span class="mx-1">·</span>
-            แสดง <?php echo number_format(count($assets)); ?> จาก <?php echo number_format($total); ?> รายการ
-        </p>
-        <div class="inline-flex flex-wrap items-center gap-1">
-            <?php $pageLink = fn(int $p): string => $buildFilterUrl(['page' => $p > 1 ? $p : '']); ?>
-            <a href="<?php echo $page > 1 ? h($pageLink($page - 1)) : '#'; ?>"
-               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $page > 1 ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าก่อนหน้า">
-                <i class="fa-solid fa-chevron-left text-xs"></i>
-            </a>
-            <?php
-            $startP = max(1, $page - 2);
-            $endP   = min($total_pages, $page + 2);
-            if ($startP > 1) {
-                echo '<a href="' . h($pageLink(1)) . '" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">1</a>';
-                if ($startP > 2) { echo '<span class="px-1 fl-t-sub">...</span>'; }
-            }
-            for ($p = $startP; $p <= $endP; $p++):
-                $active = ($p === $page);
-            ?>
-            <a href="<?php echo h($pageLink($p)); ?>"
-               class="cc-btn cc-btn-sm pm-num <?php echo $active ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"><?php echo $p; ?></a>
-            <?php endfor; ?>
-            <?php if ($endP < $total_pages) {
-                if ($endP < $total_pages - 1) { echo '<span class="px-1 fl-t-sub">...</span>'; }
-                echo '<a href="' . h($pageLink($total_pages)) . '" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">' . $total_pages . '</a>';
-            } ?>
-            <a href="<?php echo $page < $total_pages ? h($pageLink($page + 1)) : '#'; ?>"
-               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $page < $total_pages ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าถัดไป">
-                <i class="fa-solid fa-chevron-right text-xs"></i>
-            </a>
-        </div>
-    </div>
-    <?php endif; ?>
+    </section>
 </div>
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    // Auto-submit filter dropdowns (หมวดครุภัณฑ์ / แผนก / สถานะ) for instant 1-click filtering
+    var filterForm = document.getElementById('alFilterForm');
+    if (filterForm) {
+        filterForm.querySelectorAll('.al-auto-submit').forEach(function (sel) {
+            sel.addEventListener('change', function () {
+                filterForm.submit();
+            });
+        });
+    }
+
     var deleteBtns = document.querySelectorAll('.delete-btn');
     var form = document.getElementById('delete-form');
     var idInput = document.getElementById('delete-form-id');
@@ -761,7 +1343,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 e.preventDefault();
                 var id = btn.getAttribute('data-asset-id');
                 var name = btn.getAttribute('data-asset-name') || '';
-                var code = btn.getAttribute('data-asset-code') || '-';
+                var code = btn.getAttribute('data-asset-code') || 'ไม่ระบุ';
                 var ok = await window.pmConfirm(
                     'คุณแน่ใจว่าต้องการลบครุภัณฑ์ "' + name + '" (เลขครุภัณฑ์: ' + code + ')?',
                     { title: 'ยืนยันการลบ', confirmText: 'ลบข้อมูล', cancelText: 'ยกเลิก', danger: true }
@@ -789,9 +1371,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function syncBatchUi() {
         var ids = selectedIds();
+        document.querySelectorAll('.al-table tbody tr').forEach(function (tr) {
+            var cb = tr.querySelector('.ast-row-cb');
+            if (cb) tr.classList.toggle('is-checked', cb.checked);
+        });
         if (!batchBar || !batchCnt) { return; }
         batchCnt.textContent = String(ids.length);
-        batchBar.classList.toggle('hidden', ids.length === 0);
+        var hide = (ids.length === 0);
+        batchBar.hidden = hide;
+        batchBar.classList.toggle('hidden', hide);
     }
 
     document.querySelectorAll('.ast-row-cb').forEach(function (cb) {
