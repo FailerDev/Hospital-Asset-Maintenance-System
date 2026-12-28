@@ -1776,12 +1776,13 @@ form.flex:not(.flex-col) > .ffp {
 
 /* =========================================================
    UTILITY VISIBILITY GUARD (.hidden vs kit.css display:flex)
+   Guard against overriding Tailwind responsive visibility
+   utilities (hidden sm:*, hidden md:*, hidden lg:*, hidden xl:*)
    ========================================================= */
-.fl-flash.hidden,
-.cc-btn.hidden,
-.fl-status.hidden,
-.fl-box.hidden,
-.fl-modal .hidden,
+.fl-flash.hidden:not([class*="sm:"]):not([class*="md:"]):not([class*="lg:"]):not([class*="xl:"]):not([class*="2xl:"]),
+.cc-btn.hidden:not([class*="sm:"]):not([class*="md:"]):not([class*="lg:"]):not([class*="xl:"]):not([class*="2xl:"]),
+.fl-status.hidden:not([class*="sm:"]):not([class*="md:"]):not([class*="lg:"]):not([class*="xl:"]):not([class*="2xl:"]),
+.fl-modal .hidden:not([class*="sm:"]):not([class*="md:"]):not([class*="lg:"]):not([class*="xl:"]):not([class*="2xl:"]),
 [hidden] {
   display: none !important;
 }
