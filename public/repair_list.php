@@ -267,9 +267,19 @@ include __DIR__ . '/../src/header.php';
     padding: 10px; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
 .rl-kcard:hover { transform: translateY(-1px); border-color: var(--from); box-shadow: var(--shadow-hover); }
-.rl-tl-item { position: relative; padding-left: 1.35rem; padding-bottom: 0.85rem; border-left: 2px solid var(--border); }
-.rl-tl-item:last-child { border-left-color: transparent; padding-bottom: 0; }
-.rl-tl-dot { position: absolute; left: -6px; top: 3px; width: 10px; height: 10px; border-radius: 999px; background: var(--from); }
+.rl-tl-list { padding-left: 18px; padding-top: 4px; padding-bottom: 4px; }
+.rl-tl-item { position: relative; padding-left: 16px; padding-bottom: 14px; border-left: 2px solid var(--border); line-height: 1.5; }
+.rl-tl-item:last-child { border-left-color: transparent; padding-bottom: 2px; }
+.rl-tl-dot {
+    position: absolute; left: -6px; top: 4px; width: 10px; height: 10px;
+    border-radius: 999px; background: var(--from); box-shadow: 0 0 0 3px var(--surface);
+}
+#drwSummaryBox {
+    padding: 14px 16px;
+    line-height: 1.65;
+    overflow: visible;
+    word-break: break-word;
+}
 .rl-portal-pop {
     position: fixed; z-index: 99999; background: var(--surface);
     border: 1px solid var(--border-strong, var(--border)); border-radius: 12px;
@@ -634,12 +644,12 @@ include __DIR__ . '/../src/header.php';
 </div>
 
 <!-- ============= Top-Layer Repair Detail & Technician Action Drawer ============= -->
-<dialog id="repairDrawerDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 64rem;">
+<dialog id="repairDrawerDialog" class="fl-modal fl-modal-xl">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <div>
                 <h3 id="drwTitle" class="text-base font-bold fl-t-strong">ใบงานซ่อม</h3>
-                <p id="drwSub" class="text-xs fl-t-sub font-mono mt-0.5"></p>
+                <p id="drwSub" class="text-xs fl-t-sub mt-0.5"></p>
             </div>
             <button type="button" onclick="closeRepairDrawer()" class="fl-iconbtn" aria-label="ปิด">
                 <i class="fa-solid fa-xmark"></i>
@@ -650,9 +660,9 @@ include __DIR__ . '/../src/header.php';
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <!-- ซ้าย: ข้อมูลใบงาน + ประกัน/MA + รูปถ่าย + ไทม์ไลน์ -->
                 <div class="lg:col-span-5 space-y-4">
-                    <div id="drwSummaryBox" class="p-3.5 rounded-xl fl-bg-sunken border fl-bd text-xs space-y-1.5"></div>
+                    <div id="drwSummaryBox" class="rounded-xl fl-bg-sunken border fl-bd text-xs space-y-2"></div>
 
-                    <div id="drwWarrantyAlert" class="hidden fl-flash fl-flash-ok text-xs" style="margin:0;"></div>
+                    <div id="drwWarrantyAlert" class="hidden fl-flash fl-flash-ok text-xs" style="margin:0;" hidden></div>
 
                     <div class="flex flex-wrap gap-2">
                         <?php if ($canReqParts): ?>
@@ -660,19 +670,19 @@ include __DIR__ . '/../src/header.php';
                             <i class="fa-solid fa-boxes-packing text-xs"></i> เบิกอะไหล่คลังช่าง (WH-MAINT)
                         </a>
                         <?php endif; ?>
-                        <a href="#" id="drwLoanBackupBtn" class="hidden cc-btn cc-btn-ghost cc-btn-sm">
+                        <a href="#" id="drwLoanBackupBtn" class="hidden cc-btn cc-btn-ghost cc-btn-sm" hidden>
                             <i class="fa-solid fa-hand-holding-medical text-xs"></i> จ่ายเครื่องสำรองให้หอผู้ป่วย
                         </a>
                     </div>
 
-                    <div id="drwAttachmentsSection" class="hidden space-y-1.5">
+                    <div id="drwAttachmentsSection" class="hidden space-y-1.5" hidden>
                         <p class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-paperclip fl-t-brand mr-1"></i>รูปถ่ายอาการ / ใบตรวจซ่อม</p>
                         <div id="drwAttachmentsList" class="flex flex-wrap gap-1.5"></div>
                     </div>
 
                     <div>
                         <p class="text-xs font-bold fl-t-strong mb-2"><i class="fa-solid fa-clock-rotate-left fl-t-brand mr-1"></i>ไทม์ไลน์การดำเนินงาน (SLA Log)</p>
-                        <div id="drwTimelineList" class="pl-2 max-h-64 overflow-y-auto scroll-clean"></div>
+                        <div id="drwTimelineList" class="rl-tl-list max-h-64 overflow-y-auto scroll-clean"></div>
                     </div>
                 </div>
 
@@ -720,7 +730,7 @@ include __DIR__ . '/../src/header.php';
                                        placeholder="พิมพ์ค้นหาผู้ขายในระบบ หรือระบุชื่อร้านซ่อม..." class="cc-input">
                             </div>
 
-                            <div id="drwCostGuardWarn" class="hidden fl-flash fl-flash-warn text-xs flex-col items-start gap-1.5" style="margin:0;">
+                            <div id="drwCostGuardWarn" class="hidden fl-flash fl-flash-warn text-xs flex-col items-start gap-1.5" style="margin:0;" hidden>
                                 <span><strong>ระบบป้องกันจ่ายซ้ำซ้อน (Warranty Cost Guard):</strong> ใบงานนี้ติ๊กเป็นงานเคลมประกัน/MA แต่มีการกรอกค่าซ่อมภายนอกมากกว่า 0 บาท</span>
                                 <label class="inline-flex items-center gap-2 font-semibold cursor-pointer">
                                     <input type="checkbox" name="confirm_override_warranty_cost" id="f_drw_override_guard" value="1">
@@ -729,27 +739,27 @@ include __DIR__ . '/../src/header.php';
                             </div>
                         </div>
 
-                        <!-- 3 ถังต้นทุนชัดเจน (ประเมิน | อะไหล่คลังจริง | ค่าแรง+อะไหล่นอก) -->
-                        <div class="p-3 rounded-xl fl-bg-sunken border fl-bd space-y-2.5">
-                            <div class="flex items-center justify-between">
-                                <span class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-coins fl-t-brand mr-1"></i>แยกโครงสร้างต้นทุนซ่อม 3 ส่วน (True TCO)</span>
+                        <!-- โครงสร้างต้นทุนซ่อม (True TCO) แบบตาราง 2x2 อ่านง่ายไม่เบียด -->
+                        <div class="p-3.5 rounded-xl fl-bg-sunken border fl-bd space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                <span class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-coins fl-t-brand mr-1"></i>โครงสร้างต้นทุนซ่อม (True TCO)</span>
                                 <span class="text-xs font-bold fl-t-brand pm-num" id="drwTrueTcoPreview">ต้นทุนจริงรวม: 0.00 บาท</span>
                             </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label for="f_drw_est_cost" class="cc-label">1. ราคาประเมิน</label>
+                                    <label for="f_drw_est_cost" class="cc-label">ราคาประเมินก่อนซ่อม (บาท)</label>
                                     <input type="number" step="0.01" min="0" name="estimated_cost" id="f_drw_est_cost" placeholder="0.00" class="cc-input pm-num">
                                 </div>
                                 <div>
-                                    <label class="cc-label">2. อะไหล่คลังจริง</label>
+                                    <label for="f_drw_wh_parts_ro" class="cc-label">ค่าอะไหล่เบิกคลังช่างจริง (บาท)</label>
                                     <input type="text" id="f_drw_wh_parts_ro" readonly value="0.00" class="cc-input pm-num" style="opacity:.85;">
                                 </div>
                                 <div>
-                                    <label for="f_drw_ext_labor" class="cc-label">3. ค่าแรงภายนอก</label>
+                                    <label for="f_drw_ext_labor" class="cc-label">ค่าแรงซ่อมภายนอกจริง (บาท)</label>
                                     <input type="number" step="0.01" min="0" name="external_labor_cost" id="f_drw_ext_labor" placeholder="0.00" class="cc-input pm-num">
                                 </div>
                                 <div>
-                                    <label for="f_drw_ext_parts" class="cc-label">4. ค่าอะไหล่ภายนอก</label>
+                                    <label for="f_drw_ext_parts" class="cc-label">ค่าอะไหล่ซื้อภายนอกจริง (บาท)</label>
                                     <input type="number" step="0.01" min="0" name="external_parts_cost" id="f_drw_ext_parts" placeholder="0.00" class="cc-input pm-num">
                                 </div>
                             </div>
@@ -791,6 +801,36 @@ include __DIR__ . '/../src/header.php';
 var RL_VENDORS = <?php echo json_encode($vendors, JSON_UNESCAPED_UNICODE); ?>;
 var rlCurrentPartsCost = 0;
 
+var RL_THAI_MONTHS_SHORT = ['', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+function rlFormatThaiDateTime(isoStr) {
+    var s = String(isoStr == null ? '' : isoStr).trim();
+    if (!s) return '-';
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::\d{2})?)?/);
+    if (!m) return s;
+    var y = parseInt(m[1], 10);
+    var mo = parseInt(m[2], 10);
+    var d = parseInt(m[3], 10);
+    var be = y < 2400 ? (y + 543) : y;
+    var mLabel = RL_THAI_MONTHS_SHORT[mo] || m[2];
+    if (m[4] !== undefined && m[5] !== undefined) {
+        return d + ' ' + mLabel + ' ' + be + ' ' + m[4] + ':' + m[5] + ' น.';
+    }
+    return d + ' ' + mLabel + ' ' + be;
+}
+
+function rlReplaceIsoDatesInText(txt) {
+    return String(txt == null ? '' : txt).replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, function(full) {
+        return rlFormatThaiDateTime(full);
+    });
+}
+
+function rlSetHidden(el, hide) {
+    if (!el) return;
+    el.hidden = !!hide;
+    el.classList.toggle('hidden', !!hide);
+}
+
 function rlEscHtml(s) {
     return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -812,9 +852,9 @@ function rlRecalcTcoPreview() {
 
     var warnBox = document.getElementById('drwCostGuardWarn');
     if (isClaim && extSum > 0) {
-        warnBox.classList.remove('hidden');
+        rlSetHidden(warnBox, false);
     } else {
-        warnBox.classList.add('hidden');
+        rlSetHidden(warnBox, true);
         document.getElementById('f_drw_override_guard').checked = false;
     }
 }
@@ -918,7 +958,13 @@ document.addEventListener('mousedown', function(e) {
 function openRepairDrawer(id) {
     var dlg = document.getElementById('repairDrawerDialog');
     document.getElementById('drwTitle').textContent = 'กำลังโหลดใบงานซ่อม...';
+    document.getElementById('drwSub').textContent = '';
+    document.getElementById('drwSummaryBox').innerHTML = '';
     document.getElementById('drwTimelineList').innerHTML = '';
+    rlSetHidden(document.getElementById('drwWarrantyAlert'), true);
+    rlSetHidden(document.getElementById('drwLoanBackupBtn'), true);
+    rlSetHidden(document.getElementById('drwAttachmentsSection'), true);
+    rlSetHidden(document.getElementById('drwCostGuardWarn'), true);
     if (!dlg.open) dlg.showModal();
 
     fetch('repair_list?ajax=detail&id=' + encodeURIComponent(id), { credentials: 'same-origin' })
@@ -928,21 +974,22 @@ function openRepairDrawer(id) {
             var r = res.repair;
             var docNo = r.doc_no || ('#R' + String(r.id).padStart(4, '0'));
             document.getElementById('drwTitle').textContent = r.model || 'ใบงานซ่อม';
-            document.getElementById('drwSub').textContent = docNo + ' · แจ้งเมื่อ ' + r.created_at + ' · ความเร่งด่วน: ' + r.urgency;
+            document.getElementById('drwSub').textContent = docNo + ' · แจ้งเมื่อ ' + rlFormatThaiDateTime(r.created_at) + ' · ความเร่งด่วน: ' + r.urgency;
 
             document.getElementById('drwSummaryBox').innerHTML =
                 '<div><strong>ผู้แจ้ง:</strong> ' + rlEscHtml(r.staff_name || '-') + (r.contact_phone ? (' (โทร ' + rlEscHtml(r.contact_phone) + ')') : '') + '</div>'
                 + '<div><strong>สถานที่ / หน่วยงาน:</strong> ' + rlEscHtml(r.repair_location || '-') + ' · ' + rlEscHtml(r.department_ref_name || r.department || '-') + '</div>'
                 + (r.asset_code || r.serial_number ? ('<div><strong>รหัสอ้างอิง:</strong> <span class="font-mono">' + rlEscHtml(r.asset_code || r.serial_number) + '</span></div>') : '')
-                + '<div><strong>อาการเสีย:</strong> ' + rlEscHtml(r.problem_description || '-') + '</div>'
+                + '<div class="pt-0.5"><strong>อาการเสีย:</strong> ' + rlEscHtml(r.problem_description || '-') + '</div>'
                 + (r.replacement_loan_doc_no ? ('<div><strong>เครื่องสำรองที่จ่ายให้ยืม:</strong> <span class="font-mono fl-t-brand">' + rlEscHtml(r.replacement_loan_doc_no) + ' (' + rlEscHtml(r.replacement_asset_code || '') + ')</span></div>') : '');
 
             var wAlert = document.getElementById('drwWarrantyAlert');
             if (r.warranty_coverage && r.warranty_coverage.is_covered) {
-                wAlert.innerHTML = '<i class="fa-solid fa-shield-halved"></i><span><strong>อยู่ในประกัน/สัญญา MA:</strong> ' + rlEscHtml(r.warranty_coverage.coverage_summary) + '</span>';
-                wAlert.classList.remove('hidden');
+                wAlert.innerHTML = '<i class="fa-solid fa-shield-halved"></i><span><strong>อยู่ในประกัน/สัญญา MA:</strong> ' + rlEscHtml(rlReplaceIsoDatesInText(r.warranty_coverage.coverage_summary)) + '</span>';
+                rlSetHidden(wAlert, false);
             } else {
-                wAlert.classList.add('hidden');
+                wAlert.innerHTML = '';
+                rlSetHidden(wAlert, true);
             }
 
             var reqBtn = document.getElementById('drwReqPartsBtn');
@@ -953,9 +1000,9 @@ function openRepairDrawer(id) {
             if (loanBtn) {
                 if (r.asset_id) {
                     loanBtn.href = <?php echo json_encode(publicUrl('pm/asset/loan?loan_kind=repair_backup&linked_repair_id=')); ?> + encodeURIComponent(r.id);
-                    loanBtn.classList.remove('hidden');
+                    rlSetHidden(loanBtn, false);
                 } else {
-                    loanBtn.classList.add('hidden');
+                    rlSetHidden(loanBtn, true);
                 }
             }
 
@@ -965,16 +1012,17 @@ function openRepairDrawer(id) {
                 attList.innerHTML = r.attachments.map(function(a) {
                     return '<a href="pm/attachment?id=' + encodeURIComponent(a.id) + '" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm"><i class="fa-solid fa-paperclip text-xs"></i> ' + rlEscHtml(a.original_name) + '</a>';
                 }).join('');
-                attSec.classList.remove('hidden');
+                rlSetHidden(attSec, false);
             } else {
-                attSec.classList.add('hidden');
+                attList.innerHTML = '';
+                rlSetHidden(attSec, true);
             }
 
             var tl = Array.isArray(r.timeline) ? r.timeline : [];
             document.getElementById('drwTimelineList').innerHTML = tl.length ? tl.map(function(t) {
                 return '<div class="rl-tl-item">'
                     + '<span class="rl-tl-dot"></span>'
-                    + '<div class="text-xs font-bold fl-t-strong">' + rlEscHtml(t.to_status) + ' <span class="font-normal fl-t-sub pm-num">· ' + rlEscHtml(t.created_at) + '</span></div>'
+                    + '<div class="text-xs font-bold fl-t-strong">' + rlEscHtml(t.to_status) + ' <span class="font-normal fl-t-sub pm-num">· ' + rlEscHtml(rlFormatThaiDateTime(t.created_at)) + '</span></div>'
                     + (t.actor_name ? ('<div class="text-[11px] fl-t-sub">โดย ' + rlEscHtml(t.actor_name) + '</div>') : '')
                     + (t.note ? ('<div class="text-xs fl-t mt-0.5">' + rlEscHtml(t.note) + '</div>') : '')
                     + '</div>';

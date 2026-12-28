@@ -648,8 +648,8 @@ include __DIR__ . '/../src/header.php';
 </div>
 
 <!-- ============= Dialog 1: บันทึกผลสอบเทียบเครื่องมือแพทย์ HA (สท.) ============= -->
-<dialog id="calRecordDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 42rem;">
+<dialog id="calRecordDialog" class="fl-modal fl-modal-lg">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <h3 class="text-base font-bold fl-t-strong"><i class="fa-solid fa-compass-drafting fl-t-brand mr-1.5"></i>บันทึกผลสอบเทียบเครื่องมือแพทย์ (ออกเอกสาร สท.)</h3>
             <button type="button" onclick="document.getElementById('calRecordDialog').close()" class="fl-iconbtn" aria-label="ปิด"><i class="fa-solid fa-xmark"></i></button>
@@ -747,7 +747,7 @@ include __DIR__ . '/../src/header.php';
 
 <!-- ============= Dialog 2: สร้าง/แก้ไขแผน PM ============= -->
 <dialog id="pmPlanDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 40rem;">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <h3 id="pmPlanTitle" class="text-base font-bold fl-t-strong">สร้างแผนบำรุงรักษาเชิงป้องกัน (PM)</h3>
             <button type="button" onclick="document.getElementById('pmPlanDialog').close()" class="fl-iconbtn" aria-label="ปิด"><i class="fa-solid fa-xmark"></i></button>
@@ -837,7 +837,7 @@ include __DIR__ . '/../src/header.php';
 
 <!-- ============= Dialog 3: บันทึกผลปฏิบัติงาน PM (ออกเอกสาร บร.) ============= -->
 <dialog id="pmExecDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 40rem;">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <div>
                 <h3 id="pmExecTitle" class="text-base font-bold fl-t-strong">บันทึกปฏิบัติงาน PM (ออกเอกสาร บร.)</h3>

@@ -791,8 +791,8 @@ include __DIR__ . '/../src/header.php';
 <div id="repFacilityPop" class="rep-portal-pop pm-th" hidden></div>
 
 <!-- Inline Camera QR Dialog -->
-<dialog id="repQrDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 30rem;">
+<dialog id="repQrDialog" class="fl-modal fl-modal-sm">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <h3 class="text-base font-bold fl-t-strong"><i class="fa-solid fa-qrcode fl-t-brand mr-1.5"></i>สแกน QR ครุภัณฑ์ หรือป้ายจุดติดตั้งอาคาร</h3>
             <button type="button" onclick="repCloseQrDialog()" class="fl-iconbtn" aria-label="ปิด"><i class="fa-solid fa-xmark"></i></button>

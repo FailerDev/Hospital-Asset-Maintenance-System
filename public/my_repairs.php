@@ -132,12 +132,14 @@ include __DIR__ . '/../src/header.php';
 .myr-star-btn.is-lit {
     background: var(--warn-soft-bg); border-color: var(--warn-soft-ink); color: var(--warn-soft-ink);
 }
-.myr-tl-item { position: relative; padding-left: 1.5rem; padding-bottom: 0.9rem; border-left: 2px solid var(--border); }
-.myr-tl-item:last-child { border-left-color: transparent; padding-bottom: 0; }
+.myr-tl-list { padding-left: 18px; padding-top: 4px; padding-bottom: 4px; }
+.myr-tl-item { position: relative; padding-left: 16px; padding-bottom: 14px; border-left: 2px solid var(--border); line-height: 1.5; }
+.myr-tl-item:last-child { border-left-color: transparent; padding-bottom: 2px; }
 .myr-tl-dot {
-    position: absolute; left: -6px; top: 3px; width: 10px; height: 10px;
-    border-radius: 999px; background: var(--from);
+    position: absolute; left: -6px; top: 4px; width: 10px; height: 10px;
+    border-radius: 999px; background: var(--from); box-shadow: 0 0 0 3px var(--surface);
 }
+#myrDlgSummary { padding: 14px 16px; line-height: 1.65; overflow: visible; word-break: break-word; }
 </style>
 
 <div class="pm-th max-w-7xl mx-auto space-y-5">
@@ -314,28 +316,28 @@ include __DIR__ . '/../src/header.php';
 </div>
 
 <!-- Modal ไทม์ไลน์ & ตรวจรับงานซ่อมคืน -->
-<dialog id="myRepairDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 42rem;">
+<dialog id="myRepairDialog" class="fl-modal fl-modal-lg">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <div>
                 <h3 id="myrDlgTitle" class="text-base font-bold fl-t-strong">รายละเอียดและไทม์ไลน์การซ่อม</h3>
-                <p id="myrDlgSub" class="text-xs fl-t-sub font-mono mt-0.5"></p>
+                <p id="myrDlgSub" class="text-xs fl-t-sub mt-0.5"></p>
             </div>
             <button type="button" onclick="document.getElementById('myRepairDialog').close()" class="fl-iconbtn" aria-label="ปิด">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
         <div class="fl-modal-body space-y-4">
-            <div id="myrDlgSummary" class="p-3.5 rounded-xl fl-bg-sunken border fl-bd text-xs space-y-1.5"></div>
+            <div id="myrDlgSummary" class="rounded-xl fl-bg-sunken border fl-bd text-xs space-y-2"></div>
 
-            <div id="myrAttachmentsWrap" class="hidden space-y-1.5">
+            <div id="myrAttachmentsWrap" class="hidden space-y-1.5" hidden>
                 <p class="text-xs font-bold fl-t-strong"><i class="fa-solid fa-paperclip fl-t-brand mr-1"></i>รูปถ่ายและไฟล์แนบ</p>
                 <div id="myrAttachmentsList" class="flex flex-wrap gap-2"></div>
             </div>
 
             <div>
                 <p class="text-xs font-bold fl-t-strong mb-2.5"><i class="fa-solid fa-clock-rotate-left fl-t-brand mr-1"></i>ไทม์ไลน์ความคืบหน้าทุกขั้นตอน</p>
-                <div id="myrTimelineBox" class="pl-2"></div>
+                <div id="myrTimelineBox" class="myr-tl-list"></div>
             </div>
 
             <!-- ฟอร์มตรวจรับงานซ่อมคืน (แสดงเมื่อสถานะ รอตรวจรับงาน หรือ ซ่อมเสร็จแต่ยังไม่เคยตรวจรับ) -->
@@ -379,6 +381,24 @@ include __DIR__ . '/../src/header.php';
 </dialog>
 
 <script>
+var MYR_THAI_MONTHS_SHORT = ['', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+function myrFormatThaiDateTime(isoStr) {
+    var s = String(isoStr == null ? '' : isoStr).trim();
+    if (!s) return '-';
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::\d{2})?)?/);
+    if (!m) return s;
+    var y = parseInt(m[1], 10);
+    var mo = parseInt(m[2], 10);
+    var d = parseInt(m[3], 10);
+    var be = y < 2400 ? (y + 543) : y;
+    var mLabel = MYR_THAI_MONTHS_SHORT[mo] || m[2];
+    if (m[4] !== undefined && m[5] !== undefined) {
+        return d + ' ' + mLabel + ' ' + be + ' ' + m[4] + ':' + m[5] + ' น.';
+    }
+    return d + ' ' + mLabel + ' ' + be;
+}
+
 function myrEscHtml(s) {
     return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -412,11 +432,11 @@ function openMyRepairModal(id, focusSignOff) {
             var r = res.repair;
             var docNo = r.doc_no || ('#R' + String(r.id).padStart(4, '0'));
             document.getElementById('myrDlgTitle').textContent = r.model || 'ใบแจ้งซ่อม';
-            document.getElementById('myrDlgSub').textContent = docNo + ' · สถานะปัจจุบัน: ' + r.status;
+            document.getElementById('myrDlgSub').textContent = docNo + ' · แจ้งเมื่อ ' + myrFormatThaiDateTime(r.created_at) + ' · สถานะปัจจุบัน: ' + r.status;
 
             document.getElementById('myrDlgSummary').innerHTML =
                 '<div><strong>สถานที่:</strong> ' + myrEscHtml(r.repair_location || '-') + '</div>'
-                + '<div><strong>อาการที่แจ้ง:</strong> ' + myrEscHtml(r.problem_description || '-') + '</div>'
+                + '<div class="pt-0.5"><strong>อาการที่แจ้ง:</strong> ' + myrEscHtml(r.problem_description || '-') + '</div>'
                 + (r.assigned_user_fullname || r.assigned_to ? ('<div><strong>ช่างผู้รับผิดชอบ:</strong> ' + myrEscHtml(r.assigned_user_fullname || r.assigned_to) + '</div>') : '')
                 + (r.repair_notes ? ('<div><strong>บันทึกการซ่อมจากช่าง:</strong> ' + myrEscHtml(r.repair_notes) + '</div>') : '')
                 + (r.root_cause ? ('<div><strong>สาเหตุที่ตรวจพบ:</strong> ' + myrEscHtml(r.root_cause) + '</div>') : '');
@@ -428,8 +448,10 @@ function openMyRepairModal(id, focusSignOff) {
                     var url = 'pm/attachment?id=' + encodeURIComponent(a.id);
                     return '<a href="' + myrEscHtml(url) + '" target="_blank" class="cc-btn cc-btn-ghost cc-btn-sm"><i class="fa-solid fa-file-image text-xs"></i> ' + myrEscHtml(a.original_name) + '</a>';
                 }).join('');
+                attWrap.hidden = false;
                 attWrap.classList.remove('hidden');
             } else {
+                attWrap.hidden = true;
                 attWrap.classList.add('hidden');
             }
 
@@ -440,7 +462,7 @@ function openMyRepairModal(id, focusSignOff) {
                 document.getElementById('myrTimelineBox').innerHTML = tl.map(function(t) {
                     return '<div class="myr-tl-item">'
                         + '<span class="myr-tl-dot"></span>'
-                        + '<div class="text-xs font-bold fl-t-strong">' + myrEscHtml(t.to_status) + ' <span class="font-normal fl-t-sub pm-num">· ' + myrEscHtml(t.created_at) + '</span></div>'
+                        + '<div class="text-xs font-bold fl-t-strong">' + myrEscHtml(t.to_status) + ' <span class="font-normal fl-t-sub pm-num">· ' + myrEscHtml(myrFormatThaiDateTime(t.created_at)) + '</span></div>'
                         + (t.actor_name ? ('<div class="text-[11px] fl-t-sub">โดย ' + myrEscHtml(t.actor_name) + '</div>') : '')
                         + (t.note ? ('<div class="text-xs fl-t mt-0.5">' + myrEscHtml(t.note) + '</div>') : '')
                         + '</div>';

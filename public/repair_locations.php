@@ -362,8 +362,8 @@ include __DIR__ . '/../src/header.php';
 </div>
 
 <!-- Modal เพิ่ม/แก้ไขจุดติดตั้ง -->
-<dialog id="locFormDialog" class="fl-modal">
-    <div class="fl-modal-card" style="max-width: 36rem;">
+<dialog id="locFormDialog" class="fl-modal fl-modal-md">
+    <div class="fl-modal-shell">
         <div class="fl-modal-head">
             <h3 id="locModalTitle" class="text-base font-bold fl-t-strong">เพิ่มจุดติดตั้งอาคาร</h3>
             <button type="button" onclick="document.getElementById('locFormDialog').close()" class="fl-iconbtn" aria-label="ปิด">

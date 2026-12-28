@@ -810,6 +810,7 @@ body {
 .fl-modal.fl-modal-sm { width: min(460px, calc(100vw - 24px)); }
 .fl-modal.fl-modal-md { width: min(580px, calc(100vw - 24px)); }
 .fl-modal.fl-modal-lg { width: min(860px, calc(100vw - 24px)); }
+.fl-modal.fl-modal-xl { width: min(1040px, calc(100vw - 24px)); }
 
 .fl-modal::backdrop {
   background: rgba(7, 20, 23, 0.52);
@@ -817,10 +818,19 @@ body {
   backdrop-filter: blur(3px);
 }
 
-.fl-modal-shell {
+.fl-modal-shell,
+.fl-modal-card {
   display: flex;
   flex-direction: column;
   max-height: 88vh;
+}
+
+.fl-modal-shell > form,
+.fl-modal-card > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .fl-modal-head {
@@ -1546,4 +1556,16 @@ body {
   .fl-date-act {
     transition: none !important;
   }
+}
+
+/* =========================================================
+   UTILITY VISIBILITY GUARD (.hidden vs kit.css display:flex)
+   ========================================================= */
+.fl-flash.hidden,
+.cc-btn.hidden,
+.fl-status.hidden,
+.fl-box.hidden,
+.fl-modal .hidden,
+[hidden] {
+  display: none !important;
 }
