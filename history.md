@@ -9,8 +9,8 @@
 
 | รายการ | ค่า |
 | --- | --- |
-| เวอร์ชันปัจจุบัน | **20261226-2** |
-| วันที่ออกเวอร์ชัน | 2026-12-26 |
+| เวอร์ชันปัจจุบัน | **20261228-1** |
+| วันที่ออกเวอร์ชัน | 2026-12-28 |
 | แหล่งความจริงของเวอร์ชัน | ไฟล์ `VERSION` ที่ราก project (บรรทัดเดียว) |
 | ฟังก์ชันอ่านเวอร์ชัน | `appVersion()` ใน `src/functions.php` |
 | จุดที่แสดงเวอร์ชันใน UI | แถบเมนูด้านข้าง (`src/header.php`), หน้า login/auth (`src/auth_layout.php`), หน้าสุขภาพระบบ (`public/pm/settings/health.php`) |
@@ -21,9 +21,9 @@
 
 | ส่วน | ความหมาย | ตัวอย่าง |
 | --- | --- | --- |
-| `YYYYMMDD` | วันที่ออกเวอร์ชัน (ปี ค.ศ. 4 หลัก เดือน 2 หลัก วัน 2 หลัก) | `20261226` |
-| `-N` | ลำดับการออกเวอร์ชันในวันเดียวกัน เริ่มที่ `-1` แล้วเพิ่มเป็น `-2`, `-3` ... | `-2` |
-| Git tag | `v` ตามด้วยเลขเวอร์ชันเสมอ | `v20261226-2` |
+| `YYYYMMDD` | วันที่ออกเวอร์ชัน (ปี ค.ศ. 4 หลัก เดือน 2 หลัก วัน 2 หลัก) | `20261228` |
+| `-N` | ลำดับการออกเวอร์ชันในวันเดียวกัน เริ่มที่ `-1` แล้วเพิ่มเป็น `-2`, `-3` ... | `-1` |
+| Git tag | `v` ตามด้วยเลขเวอร์ชันเสมอ | `v20261228-1` |
 
 - เวอร์ชันแรกของวันใช้ `-1` ถ้าวันเดียวกันออกรุ่นใหม่อีกครั้งให้ใช้ `-2` (เช่น `20261226-2`) วันถัดไปเริ่มนับ `-1` ใหม่
 - ไม่แยก MAJOR / MINOR / PATCH อ่านลำดับความใหม่ได้จากตัวเลข ส่วนขนาดของการเปลี่ยนแปลงให้ดูที่หัวข้อ Changelog
@@ -63,12 +63,22 @@
 | ระบบบริหารสัญญา (หลักประกัน ตรวจรับ เบิกจ่าย) | [x] | `public/pm/contract/`, `src/modules/contract/` | ตรวจรับครุภัณฑ์คำนวณวันหมดประกันอัตโนมัติและรองรับแตกรายชิ้น |
 | ระบบออกเอกสารราชการ และชุดตรวจ สตง./ว.804 | [x] | `public/pm/document/`, `src/modules/documents/` | เทมเพลตเอกสาร เลขที่เอกสารอัตโนมัติ 22 ชนิดเอกสาร |
 | ระบบความปลอดภัย 2FA / ThaiD / ProviderID / RBAC | [x] | `src/modules/shared/permission.php`, `src/totp.php`, `public/auth_*.php` | แยกสิทธิ์ `canManageRepairs()` / `canManageAssets()` และสิทธิ์ไฟล์แนบ 18 ชนิด |
-| ชุดส่วนต่อประสาน FL-CLAIM UI และปฏิทิน พ.ศ. | [x] | `public/assets/css/kit.css`, `public/assets/css/tokens.css`, `public/assets/js/fl_thai_date.js` | ปฏิทิน พ.ศ. และ Body-Portaled Fixed Combobox ทุกหน้าจอหลัก |
-| เครื่องมือตรวจสอบอัตโนมัติ | [x] | `tools/verify_*.php` (51 สคริปต์), `tools/verify_all.php` | `verify_multi_warehouse.php` (48 assertions) และ `verify_assets_repairs_v2.php` (31 assertions) |
+| ชุดส่วนต่อประสาน FL-CLAIM UI ปฏิทิน พ.ศ. และตัวเลือกไฟล์ | [x] | `public/assets/css/kit.css`, `public/assets/js/fl_thai_date.js`, `public/assets/js/fl_file_picker.js` | ปฏิทิน พ.ศ. ตัวเลือกไฟล์ลากวาง (`.ffp`) และ Body-Portaled Fixed Combobox ทั้งระบบ |
+| เครื่องมือตรวจสอบอัตโนมัติ | [x] | `tools/verify_*.php` (51 สคริปต์), `tools/verify_all.php` | `tools/verify_all.php` ผ่านครบ 50/50 ชุดทดสอบ (Exit Code `0`) |
 
 ---
 
 ## 3. ประวัติการพัฒนาแยกตามเวอร์ชัน (Changelog)
+
+### [20261228-1] - 2026-12-28
+
+ปรับโฉมแดชบอร์ดผู้บริหาร ยกระดับส่วนติดต่อผู้ใช้ FL-CLAIM ทั้งระบบ และปรับชุดทดสอบอัตโนมัติให้ผ่านครบ 100%
+
+- [x] แก้ไขชุดทดสอบเดิมทั้ง 6 ไฟล์ (`verify_http`, `verify_phase0`, `verify_schema_phase0`, `verify_procurement_requests`, `verify_tor`, `verify_renderer`) จน `tools/verify_all.php` ผ่านครบ 50/50 ชุดทดสอบ (Exit Code `0`, 0 Emoji ทั้ง 61 สคริปต์ใน `tools/`)
+- [x] ปรับโฉมหน้า `public/dashboard.php` เป็น Executive Bento Workspace พร้อมแถบ KPI 4 การ์ด, ปุ่มกรองสถานะแบบ Pill เชื่อมตารางหมวดครุภัณฑ์, กราฟแท่งแนวตั้งโทนสีเดียวพร้อมป้าย Callout ลอย (รองรับ Light/Dark Mode และทุกธีมสี), และการ์ดสรุป PM/HA/OS แบบ 2x2
+- [x] ปรับเลย์เอาต์ลิ้นชักงานซ่อม `public/repair_list.php` แบบ 2 คอลัมน์ (`fl-modal-xl` / `fl-modal-shell`), คอมไพล์ `public/assets/css/tailwind.min.css` ใหม่ครอบคลุมทุกคลาส, แก้ขอบจุดไทม์ไลน์ไม่ให้ถูกตัด และแสดงวันเวลาเป็นรูปแบบ พ.ศ. ครบทุกจุด
+- [x] นำระบบเลือกไฟล์แบบกำหนดเอง (`FlFilePicker` -> `public/assets/js/fl_file_picker.js` และ `.ffp` ใน `kit.css`) มาใช้แทนปุ่มเลือกไฟล์เริ่มต้นของเบราว์เซอร์ทั้ง 17 จุดทั่วระบบ รองรับลากวาง แสดงชื่อ/ขนาดไฟล์ และปุ่มล้างค่า
+- [x] แก้บั๊ก `.fl-box.hidden` ใน `public/assets/css/kit.css` ไม่ให้ทับคลาส Responsive ของ Tailwind คืนตารางมุมมอง Desktop ให้ `asset_list.php`, `audit_log.php`, `departments.php`, `users.php` และแยกชื่อหมวด `ครุภัณฑ์งานบ้านทั่วไป` (`durable`) กับ `ครุภัณฑ์เครื่องครัว` (`kitchen`) ให้ชัดเจนทั้งในโค้ด ซีด และตัวติดตั้ง `DB/install.sql`
 
 ### [20261226-2] - 2026-12-26
 
