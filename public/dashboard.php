@@ -217,15 +217,80 @@ $dashTone = static function (string $c): string {
 .dash-op-80 { opacity: 0.8; }
 .dash-op-75 { opacity: 0.75; }
 .dash-seg-scroll { max-width: 100%; }
+:root {
+    --dash-c-ok: #10b981;
+    --dash-c-warn: #f59e0b;
+    --dash-c-bad: #f43f5e;
+    --dash-c-muted: #94a3b8;
+}
+.dark {
+    --dash-c-ok: #34d399;
+    --dash-c-warn: #fbbf24;
+    --dash-c-bad: #fb7185;
+    --dash-c-muted: #64748b;
+}
 .dash-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
-.dash-dot-ok { background: var(--ok-soft-ink); }
-.dash-dot-warn { background: var(--warn-soft-ink); }
-.dash-dot-bad { background: var(--danger-soft-ink); }
-.dash-dot-muted { background: var(--ink-muted); }
-.dash-bar-ok { background: var(--ok-soft-ink); }
-.dash-bar-warn { background: var(--warn-soft-ink); }
-.dash-bar-bad { background: var(--danger-soft-ink); }
-.dash-bar-muted { background: var(--ink-muted); }
+.dash-dot-ok { background: var(--dash-c-ok); }
+.dash-dot-warn { background: var(--dash-c-warn); }
+.dash-dot-bad { background: var(--dash-c-bad); }
+.dash-dot-muted { background: var(--dash-c-muted); }
+.dash-bar-ok { background: var(--dash-c-ok); }
+.dash-bar-warn { background: var(--dash-c-warn); }
+.dash-bar-bad { background: var(--dash-c-bad); }
+.dash-bar-muted { background: var(--dash-c-muted); }
+.dash-legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--sunken);
+    color: var(--ink-strong);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+}
+.dash-legend-pill:hover {
+    border-color: var(--card-border);
+    background: var(--surface);
+}
+.dash-legend-pill.is-muted {
+    opacity: 0.42;
+    text-decoration: line-through;
+}
+.dash-cat-card {
+    display: block;
+    padding: 11px 13px;
+    border-radius: 13px;
+    border: 1px solid var(--border);
+    background: var(--sunken);
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.dash-cat-card:hover {
+    background: var(--surface);
+    border-color: var(--from);
+    transform: translateY(-1px);
+}
+.dash-donut-wrap {
+    position: relative;
+    height: 184px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.dash-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+}
 @media (min-width: 768px) {
     .dash-hero-health {
         border-right: 1px solid var(--banner-glass-border);
@@ -293,6 +358,33 @@ $dashTone = static function (string $c): string {
     </div>
 
     <!-- SECTION 1 — ภาพรวมครุภัณฑ์ -->
+    <?php
+    $dashCatJs = [];
+    foreach ($assetStatsByCategory as $t) {
+        $tot   = (int)$t['total'];
+        $work  = (int)$t['working'];
+        $rep   = (int)$t['repairing'];
+        $brok  = (int)$t['broken'];
+        $disp  = (int)$t['disposed'];
+        $actBase = max(1, $work + $rep + $brok);
+        $readyPct = ($work + $rep + $brok) > 0 ? round(($work / $actBase) * 100, 1) : 0.0;
+        $cm    = assetCategoryMeta($t['category']);
+        $cTone = $dashTone((string)$cm['color']);
+        $dashCatJs[] = [
+            'slug'      => (string)$t['category'],
+            'label'     => (string)$cm['label'],
+            'icon'      => (string)$cm['icon'],
+            'tone'      => $cTone,
+            'total'     => $tot,
+            'working'   => $work,
+            'repairing' => $rep,
+            'broken'    => $brok,
+            'disposed'  => $disp,
+            'issues'    => $rep + $brok,
+            'ready_pct' => $readyPct,
+        ];
+    }
+    ?>
     <section>
         <div class="flex items-end justify-between mb-3">
             <div>
@@ -300,16 +392,37 @@ $dashTone = static function (string $c): string {
                     <i class="fa-solid fa-boxes-stacked fl-t-brand text-sm"></i>
                     ภาพรวมครุภัณฑ์
                 </h2>
-                <p class="text-xs fl-t-sub mt-0.5">การกระจายตามหมวดครุภัณฑ์และสถานะปัจจุบัน</p>
+                <p class="text-xs fl-t-sub mt-0.5">เปรียบเทียบสัดส่วนความพร้อมใช้งานรายหมวดหมู่แบบโต้ตอบ (คลิกกราฟเพื่อเจาะลึกทะเบียน)</p>
             </div>
             <a href="asset_list" class="cc-btn cc-btn-ghost cc-btn-sm">ดูทะเบียนทั้งหมด <i class="fa-solid fa-arrow-right text-[10px]"></i></a>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 dash-grid">
+            <!-- Left: Interactive Category Stacked Bar Chart + 2-Column Card Matrix -->
             <div class="lg:col-span-2 fl-box">
-                <div class="fl-box-head">
-                    <h3>แยกตามประเภทครุภัณฑ์</h3>
-                    <span class="fl-status fl-tone-neutral pm-num"><?php echo count($assetStatsByCategory); ?> ประเภท</span>
+                <div class="fl-box-head flex-wrap gap-2.5">
+                    <div class="flex items-center gap-2">
+                        <h3>แยกตามประเภทครุภัณฑ์</h3>
+                        <span class="fl-status fl-tone-neutral pm-num"><?php echo count($assetStatsByCategory); ?> ประเภท</span>
+                    </div>
+                    <?php if (!empty($assetStatsByCategory)): ?>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label for="dashCatSort" class="sr-only">เรียงลำดับหมวดครุภัณฑ์</label>
+                        <select id="dashCatSort" class="cc-select" style="width: auto; height: 32px; font-size: 12px; padding-top: 0; padding-bottom: 0;">
+                            <option value="total_desc">เรียงตามจำนวนมากสุด</option>
+                            <option value="issue_desc">เรียงตามส่งซ่อม+ชำรุดสูงสุด</option>
+                            <option value="ready_asc">เรียงตาม % พร้อมใช้ต่ำสุด</option>
+                        </select>
+                        <div class="fl-segmented" id="dashCatViewToggle" role="tablist" aria-label="สลับมุมมองกราฟและการ์ด">
+                            <button type="button" data-view="chart" class="fl-on text-xs">
+                                <i class="fa-solid fa-chart-bar text-[11px]"></i> กราฟแท่ง
+                            </button>
+                            <button type="button" data-view="cards" class="text-xs">
+                                <i class="fa-solid fa-grip text-[11px]"></i> การ์ด 2 คอลัมน์
+                            </button>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                 </div>
                 <div class="fl-box-body">
                     <?php if (empty($assetStatsByCategory)): ?>
@@ -318,51 +431,85 @@ $dashTone = static function (string $c): string {
                         <p class="text-sm fl-t-sub">ยังไม่มีข้อมูลครุภัณฑ์</p>
                     </div>
                     <?php else: ?>
-                    <div class="space-y-3">
-                        <?php foreach ($assetStatsByCategory as $t):
-                            $tot = max(1, (int)$t['total']);
-                            $w = round(($t['working']  / $tot) * 100);
-                            $r = round(($t['repairing']/ $tot) * 100);
-                            $b = round(($t['broken']   / $tot) * 100);
-                            $d = round(($t['disposed'] / $tot) * 100);
-                            $cm = assetCategoryMeta($t['category']);
-                            $cTone = $dashTone((string)$cm['color']);
-                        ?>
-                        <a href="asset_list?category=<?php echo urlencode($t['category']); ?>" class="block dash-row-link dash-inset-x px-2 py-2 rounded-xl">
-                            <div class="flex items-center justify-between mb-1.5">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    <div class="fl-tile <?php echo $cTone; ?> dash-tile-xs flex-shrink-0">
-                                        <i class="fa-solid <?php echo $cm['icon']; ?>"></i>
-                                    </div>
-                                    <p class="text-sm font-semibold fl-t-strong truncate"><?php echo htmlspecialchars($cm['label'], ENT_QUOTES, 'UTF-8'); ?></p>
-                                </div>
-                                <span class="text-sm font-bold fl-t-strong ml-2 pm-num"><?php echo number_format((int)$t['total']); ?></span>
-                            </div>
-                            <div class="flex h-2 rounded-full overflow-hidden fl-bg-sunken">
-                                <div class="dash-bar-ok"    style="width: <?php echo $w; ?>%" title="ใช้งานได้ <?php echo (int)$t['working']; ?>"></div>
-                                <div class="dash-bar-warn"  style="width: <?php echo $r; ?>%" title="ส่งซ่อม <?php echo (int)$t['repairing']; ?>"></div>
-                                <div class="dash-bar-bad"   style="width: <?php echo $b; ?>%" title="ชำรุด <?php echo (int)$t['broken']; ?>"></div>
-                                <div class="dash-bar-muted" style="width: <?php echo $d; ?>%" title="จำหน่าย <?php echo (int)$t['disposed']; ?>"></div>
-                            </div>
-                        </a>
-                        <?php endforeach; ?>
+                    <!-- Interactive Clickable Legend Pills -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b fl-bd">
+                        <div class="flex flex-wrap items-center gap-1.5" id="dashCatLegend" aria-label="ตัวกรองชุดข้อมูลสถานะ">
+                            <button type="button" class="dash-legend-pill" data-ds="0">
+                                <span class="dash-dot dash-dot-ok"></span>
+                                <span>ใช้งานได้</span>
+                                <span class="pm-num fl-t-sub">(<?php echo number_format($workingAssets); ?>)</span>
+                            </button>
+                            <button type="button" class="dash-legend-pill" data-ds="1">
+                                <span class="dash-dot dash-dot-warn"></span>
+                                <span>ส่งซ่อม</span>
+                                <span class="pm-num fl-t-sub">(<?php echo number_format($repairAssets); ?>)</span>
+                            </button>
+                            <button type="button" class="dash-legend-pill" data-ds="2">
+                                <span class="dash-dot dash-dot-bad"></span>
+                                <span>ชำรุด</span>
+                                <span class="pm-num fl-t-sub">(<?php echo number_format($brokenAssets); ?>)</span>
+                            </button>
+                            <button type="button" class="dash-legend-pill" data-ds="3">
+                                <span class="dash-dot dash-dot-muted"></span>
+                                <span>จำหน่าย</span>
+                                <span class="pm-num fl-t-sub">(<?php echo number_format($disposedAssets); ?>)</span>
+                            </button>
+                        </div>
+                        <span class="text-[11px] fl-t-sub" id="dashCatHint">คลิกป้ายเพื่อซ่อน/แสดง · คลิกแท่งกราฟเพื่อดูรายการ</span>
                     </div>
-                    <div class="mt-4 pt-3 border-t fl-bd flex flex-wrap gap-x-4 gap-y-1.5 text-xs fl-t-sub">
-                        <span class="inline-flex items-center gap-1.5"><span class="dash-dot dash-dot-ok"></span>ใช้งานได้</span>
-                        <span class="inline-flex items-center gap-1.5"><span class="dash-dot dash-dot-warn"></span>ส่งซ่อม</span>
-                        <span class="inline-flex items-center gap-1.5"><span class="dash-dot dash-dot-bad"></span>ชำรุด</span>
-                        <span class="inline-flex items-center gap-1.5"><span class="dash-dot dash-dot-muted"></span>จำหน่าย</span>
+
+                    <!-- View 1: Chart.js Horizontal Stacked Bar -->
+                    <div id="dashCatChartView">
+                        <div id="dashCatChartWrap" style="position: relative; width: 100%; height: <?php echo max(280, count($dashCatJs) * 34 + 32); ?>px;">
+                            <canvas id="dashCategoryChart" aria-label="กราฟแท่งแนวนอนแสดงจำนวนครุภัณฑ์แยกตามประเภทและสถานะ" role="img"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- View 2: Compact 2-Column Category Card Matrix -->
+                    <div id="dashCatCardsView" class="hidden" hidden>
+                        <div id="dashCatCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
                     </div>
                     <?php endif; ?>
                 </div>
             </div>
 
+            <!-- Right: Status Doughnut Chart + PM/Calibration Summary + OS Breakdown -->
             <div class="fl-box">
                 <div class="fl-box-head">
-                    <h3>ระบบปฏิบัติการ &amp; แผน PM</h3>
-                    <span class="fl-status fl-tone-neutral">ภาพรวมความพร้อม</span>
+                    <h3>สัดส่วนสถานะรวม &amp; แผน PM</h3>
+                    <span class="fl-status fl-tone-brand pm-num">พร้อมใช้ <?php echo $healthScore; ?>%</span>
                 </div>
                 <div class="fl-box-body space-y-4">
+                    <?php if ($totalAssets > 0): ?>
+                    <div>
+                        <div class="dash-donut-wrap">
+                            <canvas id="dashStatusDonutChart" aria-label="กราฟโดนัทสัดส่วนสถานะครุภัณฑ์รวม" role="img"></canvas>
+                            <div class="dash-donut-center">
+                                <span class="text-2xl font-bold fl-t-strong pm-num leading-none"><?php echo number_format($totalAssets); ?></span>
+                                <span class="text-[11px] fl-t-sub mt-1">รายการทั้งหมด</span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1.5 mt-3 text-xs">
+                            <a href="asset_list?status=<?php echo urlencode('ใช้งานได้'); ?>" class="flex items-center justify-between px-2.5 py-1.5 rounded-lg fl-bg-sunken dash-row-link">
+                                <span class="inline-flex items-center gap-1.5 fl-t-strong"><span class="dash-dot dash-dot-ok"></span>ใช้งานได้</span>
+                                <strong class="pm-num fl-t-strong"><?php echo number_format($workingAssets); ?></strong>
+                            </a>
+                            <a href="asset_list?status=<?php echo urlencode('ส่งซ่อม'); ?>" class="flex items-center justify-between px-2.5 py-1.5 rounded-lg fl-bg-sunken dash-row-link">
+                                <span class="inline-flex items-center gap-1.5 fl-t-strong"><span class="dash-dot dash-dot-warn"></span>ส่งซ่อม</span>
+                                <strong class="pm-num fl-t-strong"><?php echo number_format($repairAssets); ?></strong>
+                            </a>
+                            <a href="asset_list?status=<?php echo urlencode('ชำรุด'); ?>" class="flex items-center justify-between px-2.5 py-1.5 rounded-lg fl-bg-sunken dash-row-link">
+                                <span class="inline-flex items-center gap-1.5 fl-t-strong"><span class="dash-dot dash-dot-bad"></span>ชำรุด</span>
+                                <strong class="pm-num fl-t-strong"><?php echo number_format($brokenAssets); ?></strong>
+                            </a>
+                            <a href="asset_list?status=<?php echo urlencode('จำหน่าย'); ?>" class="flex items-center justify-between px-2.5 py-1.5 rounded-lg fl-bg-sunken dash-row-link">
+                                <span class="inline-flex items-center gap-1.5 fl-t-strong"><span class="dash-dot dash-dot-muted"></span>จำหน่าย</span>
+                                <strong class="pm-num fl-t-strong"><?php echo number_format($disposedAssets); ?></strong>
+                            </a>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
                     <div class="p-3 rounded-xl fl-bg-sunken border fl-bd space-y-2">
                         <div class="flex items-center justify-between text-xs">
                             <span class="font-semibold fl-t-strong"><i class="fa-solid fa-calendar-check fl-t-brand mr-1"></i>แผน PM ที่เปิดใช้งาน</span>
@@ -389,26 +536,29 @@ $dashTone = static function (string $c): string {
                     </div>
 
                     <?php if (!empty($osStats)): ?>
-                    <ul class="space-y-2.5">
-                        <?php
-                        $totalOS = max(1, array_sum(array_column($osStats, 'count')));
-                        foreach ($osStats as $os):
-                            $pct = round(($os['count'] / $totalOS) * 100);
-                        ?>
-                        <li>
-                            <div class="flex items-center justify-between mb-1">
-                                <div class="flex items-center gap-2 min-w-0">
-                                    <i class="<?php echo osIcon($os['os']); ?> fl-t-sub text-xs w-4 flex-shrink-0"></i>
-                                    <span class="text-xs font-medium fl-t-strong truncate"><?php echo htmlspecialchars($os['os'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    <div class="pt-1 border-t fl-bd">
+                        <p class="text-xs font-bold fl-t-strong mb-2"><i class="fa-solid fa-desktop fl-t-sub mr-1"></i>ระบบปฏิบัติการคอมพิวเตอร์</p>
+                        <ul class="space-y-2">
+                            <?php
+                            $totalOS = max(1, array_sum(array_column($osStats, 'count')));
+                            foreach ($osStats as $os):
+                                $pct = round(($os['count'] / $totalOS) * 100);
+                            ?>
+                            <li>
+                                <div class="flex items-center justify-between mb-1">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <i class="<?php echo osIcon($os['os']); ?> fl-t-sub text-xs w-4 flex-shrink-0"></i>
+                                        <span class="text-xs font-medium fl-t-strong truncate"><?php echo htmlspecialchars($os['os'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    </div>
+                                    <span class="text-xs fl-t-sub ml-2 whitespace-nowrap pm-num"><?php echo number_format((int)$os['count']); ?> · <?php echo $pct; ?>%</span>
                                 </div>
-                                <span class="text-xs fl-t-sub ml-2 whitespace-nowrap pm-num"><?php echo number_format((int)$os['count']); ?> · <?php echo $pct; ?>%</span>
-                            </div>
-                            <div class="h-1.5 rounded-full fl-bg-sunken overflow-hidden">
-                                <div class="h-full fl-grad" style="width: <?php echo $pct; ?>%"></div>
-                            </div>
-                        </li>
-                        <?php endforeach; ?>
-                    </ul>
+                                <div class="h-1.5 rounded-full fl-bg-sunken overflow-hidden">
+                                    <div class="h-full fl-grad" style="width: <?php echo $pct; ?>%"></div>
+                                </div>
+                            </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
                     <?php endif; ?>
                 </div>
             </div>
@@ -785,5 +935,329 @@ $dashTone = static function (string $c): string {
         · <?php echo htmlspecialchars(thaiDate(date('Y-m-d H:i:s'), true), ENT_QUOTES, 'UTF-8'); ?>
     </p>
 </div>
+
+<script src="assets/js/chart.umd.min.js?v=<?php echo file_exists(__DIR__ . '/assets/js/chart.umd.min.js') ? filemtime(__DIR__ . '/assets/js/chart.umd.min.js') : '1'; ?>"></script>
+<script>
+(function() {
+    var rawItems = <?php echo json_encode($dashCatJs ?? [], JSON_UNESCAPED_UNICODE); ?>;
+    var statusTotals = [
+        <?php echo (int)$workingAssets; ?>,
+        <?php echo (int)$repairAssets; ?>,
+        <?php echo (int)$brokenAssets; ?>,
+        <?php echo (int)$disposedAssets; ?>
+    ];
+    var statusNames = ['ใช้งานได้', 'ส่งซ่อม', 'ชำรุด', 'จำหน่าย'];
+
+    function escHtml(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function readThemeTokens() {
+        var isDark = document.documentElement.classList.contains('dark');
+        var cs = getComputedStyle(document.documentElement);
+        return {
+            isDark: isDark,
+            inkStrong: (cs.getPropertyValue('--ink-strong') || (isDark ? '#f1f5f9' : '#0f172a')).trim(),
+            inkSubtle: (cs.getPropertyValue('--ink-subtle') || (isDark ? '#94a3b8' : '#64748b')).trim(),
+            border:    (cs.getPropertyValue('--border')     || (isDark ? 'rgba(148,163,184,0.18)' : '#e2e8f0')).trim(),
+            surface:   (cs.getPropertyValue('--surface')    || (isDark ? '#0f172a' : '#ffffff')).trim(),
+            colors: isDark
+                ? ['#34d399', '#fbbf24', '#fb7185', '#64748b']
+                : ['#10b981', '#f59e0b', '#f43f5e', '#94a3b8']
+        };
+    }
+
+    var sortedItems = rawItems.slice();
+    var catChart = null;
+    var donutChart = null;
+
+    function sortCategoryItems(mode) {
+        sortedItems = rawItems.slice().sort(function(a, b) {
+            if (mode === 'issue_desc') {
+                if (b.issues !== a.issues) return b.issues - a.issues;
+                return b.total - a.total;
+            }
+            if (mode === 'ready_asc') {
+                if (a.ready_pct !== b.ready_pct) return a.ready_pct - b.ready_pct;
+                return b.issues - a.issues;
+            }
+            return b.total - a.total;
+        });
+    }
+
+    function renderCardsMatrix() {
+        var grid = document.getElementById('dashCatCardsGrid');
+        if (!grid) return;
+        grid.innerHTML = sortedItems.map(function(item) {
+            var tot = Math.max(1, item.total);
+            var wPct = Math.round((item.working / tot) * 100);
+            var rPct = Math.round((item.repairing / tot) * 100);
+            var bPct = Math.round((item.broken / tot) * 100);
+            var dPct = Math.max(0, 100 - wPct - rPct - bPct);
+            var rTone = item.ready_pct >= 85 ? 'fl-tone-ok' : (item.ready_pct >= 60 ? 'fl-tone-warn' : 'fl-tone-bad');
+
+            return '<a href="asset_list?category=' + encodeURIComponent(item.slug) + '" class="dash-cat-card">'
+                + '<div class="flex items-center justify-between gap-2 mb-2">'
+                +   '<div class="flex items-center gap-2 min-w-0">'
+                +     '<div class="fl-tile ' + escHtml(item.tone) + ' dash-tile-xs flex-shrink-0"><i class="fa-solid ' + escHtml(item.icon) + '"></i></div>'
+                +     '<span class="text-xs font-bold fl-t-strong truncate" title="' + escHtml(item.label) + '">' + escHtml(item.label) + '</span>'
+                +   '</div>'
+                +   '<div class="flex items-center gap-1.5 flex-shrink-0">'
+                +     '<span class="fl-status ' + rTone + ' text-[10px] pm-num">' + item.ready_pct + '%</span>'
+                +     '<strong class="text-sm fl-t-strong pm-num">' + item.total.toLocaleString() + '</strong>'
+                +   '</div>'
+                + '</div>'
+                + '<div class="flex h-2 rounded-full overflow-hidden" style="background: var(--border);">'
+                +   '<div class="dash-bar-ok" style="width:' + wPct + '%"></div>'
+                +   '<div class="dash-bar-warn" style="width:' + rPct + '%"></div>'
+                +   '<div class="dash-bar-bad" style="width:' + bPct + '%"></div>'
+                +   '<div class="dash-bar-muted" style="width:' + dPct + '%"></div>'
+                + '</div>'
+                + '<div class="flex flex-wrap items-center justify-between gap-1 mt-2 text-[11px] fl-t-sub pm-num">'
+                +   '<span class="inline-flex items-center gap-1"><span class="dash-dot dash-dot-ok"></span>ปกติ ' + item.working.toLocaleString() + '</span>'
+                +   '<span class="inline-flex items-center gap-1"><span class="dash-dot dash-dot-warn"></span>ซ่อม ' + item.repairing.toLocaleString() + '</span>'
+                +   '<span class="inline-flex items-center gap-1"><span class="dash-dot dash-dot-bad"></span>ชำรุด ' + item.broken.toLocaleString() + '</span>'
+                +   '<span class="inline-flex items-center gap-1"><span class="dash-dot dash-dot-muted"></span>จำหน่าย ' + item.disposed.toLocaleString() + '</span>'
+                + '</div>'
+                + '</a>';
+        }).join('');
+    }
+
+    function buildOrUpdateCategoryChart() {
+        var canvas = document.getElementById('dashCategoryChart');
+        if (!canvas || typeof Chart === 'undefined' || !sortedItems.length) return;
+        var tk = readThemeTokens();
+        var labels = sortedItems.map(function(x) {
+            return x.label.length > 26 ? (x.label.slice(0, 25) + '…') : x.label;
+        });
+
+        var dsValues = [
+            sortedItems.map(function(x) { return x.working; }),
+            sortedItems.map(function(x) { return x.repairing; }),
+            sortedItems.map(function(x) { return x.broken; }),
+            sortedItems.map(function(x) { return x.disposed; })
+        ];
+
+        if (catChart) {
+            catChart.data.labels = labels;
+            catChart.data.datasets.forEach(function(ds, idx) {
+                ds.data = dsValues[idx];
+                ds.backgroundColor = tk.colors[idx];
+            });
+            catChart.options.scales.x.ticks.color = tk.inkSubtle;
+            catChart.options.scales.x.grid.color = tk.border;
+            catChart.options.scales.y.ticks.color = tk.inkStrong;
+            catChart.options.plugins.tooltip.backgroundColor = tk.isDark ? '#1e293b' : '#0f172a';
+            catChart.update();
+            return;
+        }
+
+        catChart = new Chart(canvas, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: statusNames.map(function(stLabel, idx) {
+                    return {
+                        label: stLabel,
+                        data: dsValues[idx],
+                        backgroundColor: tk.colors[idx],
+                        borderRadius: 5,
+                        borderSkipped: false,
+                        barThickness: 18,
+                        maxBarThickness: 22
+                    };
+                })
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'nearest', axis: 'y', intersect: false },
+                onHover: function(evt, elements) {
+                    if (evt && evt.native && evt.native.target) {
+                        evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                    }
+                },
+                onClick: function(evt, elements) {
+                    if (!elements.length) return;
+                    var el = elements[0];
+                    var item = sortedItems[el.index];
+                    var st = statusNames[el.datasetIndex] || '';
+                    if (!item) return;
+                    var url = 'asset_list?category=' + encodeURIComponent(item.slug);
+                    if (st) url += '&status=' + encodeURIComponent(st);
+                    window.location.href = url;
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: tk.isDark ? '#1e293b' : '#0f172a',
+                        titleColor: '#f8fafc',
+                        bodyColor: '#e2e8f0',
+                        footerColor: '#34d399',
+                        padding: 11,
+                        cornerRadius: 10,
+                        callbacks: {
+                            title: function(ctx) {
+                                var it = sortedItems[ctx[0].dataIndex];
+                                return it ? it.label : ctx[0].label;
+                            },
+                            label: function(ctx) {
+                                var it = sortedItems[ctx.dataIndex];
+                                var val = Number(ctx.raw || 0);
+                                var pct = it && it.total > 0 ? ((val * 100) / it.total).toFixed(1) : '0.0';
+                                return ' ' + ctx.dataset.label + ': ' + val.toLocaleString() + ' รายการ (' + pct + '%)';
+                            },
+                            footer: function(ctx) {
+                                var it = sortedItems[ctx[0].dataIndex];
+                                if (!it) return '';
+                                return 'รวมหมวดนี้ ' + it.total.toLocaleString() + ' รายการ · พร้อมใช้งาน ' + it.ready_pct + '%';
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        stacked: true,
+                        beginAtZero: true,
+                        ticks: { color: tk.inkSubtle, precision: 0, font: { size: 11 } },
+                        grid: { color: tk.border }
+                    },
+                    y: {
+                        stacked: true,
+                        ticks: { color: tk.inkStrong, font: { size: 12, weight: '600' } },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    }
+
+    function buildOrUpdateDonutChart() {
+        var canvas = document.getElementById('dashStatusDonutChart');
+        if (!canvas || typeof Chart === 'undefined') return;
+        var tk = readThemeTokens();
+
+        if (donutChart) {
+            donutChart.data.datasets[0].backgroundColor = tk.colors;
+            donutChart.data.datasets[0].borderColor = tk.surface;
+            donutChart.update();
+            return;
+        }
+
+        donutChart = new Chart(canvas, {
+            type: 'doughnut',
+            data: {
+                labels: statusNames,
+                datasets: [{
+                    data: statusTotals,
+                    backgroundColor: tk.colors,
+                    borderColor: tk.surface,
+                    borderWidth: 3,
+                    hoverOffset: 5
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '68%',
+                onHover: function(evt, elements) {
+                    if (evt && evt.native && evt.native.target) {
+                        evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                    }
+                },
+                onClick: function(evt, elements) {
+                    if (!elements.length) return;
+                    var st = statusNames[elements[0].index];
+                    if (st) window.location.href = 'asset_list?status=' + encodeURIComponent(st);
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: tk.isDark ? '#1e293b' : '#0f172a',
+                        padding: 10,
+                        cornerRadius: 10,
+                        callbacks: {
+                            label: function(ctx) {
+                                var tot = statusTotals.reduce(function(s, n) { return s + n; }, 0) || 1;
+                                var val = Number(ctx.raw || 0);
+                                var pct = ((val * 100) / tot).toFixed(1);
+                                return ' ' + ctx.label + ': ' + val.toLocaleString() + ' รายการ (' + pct + '%)';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    sortCategoryItems('total_desc');
+    renderCardsMatrix();
+    buildOrUpdateCategoryChart();
+    buildOrUpdateDonutChart();
+
+    // Sort selector
+    var sortSel = document.getElementById('dashCatSort');
+    if (sortSel) {
+        sortSel.addEventListener('change', function() {
+            sortCategoryItems(sortSel.value);
+            renderCardsMatrix();
+            buildOrUpdateCategoryChart();
+        });
+    }
+
+    // View switcher (Chart vs 2-column Cards)
+    var chartViewEl = document.getElementById('dashCatChartView');
+    var cardsViewEl = document.getElementById('dashCatCardsView');
+    var hintEl      = document.getElementById('dashCatHint');
+    document.querySelectorAll('#dashCatViewToggle button').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var v = btn.getAttribute('data-view');
+            document.querySelectorAll('#dashCatViewToggle button').forEach(function(b) {
+                b.classList.toggle('fl-on', b === btn);
+            });
+            var showCards = (v === 'cards');
+            if (chartViewEl) {
+                chartViewEl.hidden = showCards;
+                chartViewEl.classList.toggle('hidden', showCards);
+            }
+            if (cardsViewEl) {
+                cardsViewEl.hidden = !showCards;
+                cardsViewEl.classList.toggle('hidden', !showCards);
+            }
+            if (hintEl) {
+                hintEl.textContent = showCards
+                    ? 'คลิกการ์ดหมวดครุภัณฑ์เพื่อดูรายการในทะเบียน'
+                    : 'คลิกป้ายเพื่อซ่อน/แสดง · คลิกแท่งกราฟเพื่อดูรายการ';
+            }
+            if (!showCards && catChart) {
+                catChart.resize();
+            }
+        });
+    });
+
+    // Interactive Legend Pills (toggle Chart.js dataset visibility)
+    document.querySelectorAll('#dashCatLegend .dash-legend-pill').forEach(function(pill) {
+        pill.addEventListener('click', function() {
+            if (!catChart) return;
+            var dsIdx = parseInt(pill.getAttribute('data-ds'), 10);
+            var visible = catChart.isDatasetVisible(dsIdx);
+            catChart.setDatasetVisibility(dsIdx, !visible);
+            pill.classList.toggle('is-muted', visible);
+            catChart.update();
+        });
+    });
+
+    // Live Light / Dark & Palette Theme Observer
+    if (typeof MutationObserver !== 'undefined') {
+        var themeObs = new MutationObserver(function() {
+            buildOrUpdateCategoryChart();
+            buildOrUpdateDonutChart();
+        });
+        themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-palette'] });
+    }
+})();
+</script>
 
 <?php include __DIR__ . '/../src/footer.php'; ?>
