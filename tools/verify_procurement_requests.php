@@ -48,7 +48,14 @@ function cleanupRequestTestData(PDO $pdo): void {
         $pdo->prepare("DELETE FROM `procurement_requests` WHERE id IN ({$in})")->execute($ids);
     }
 
-    $pdo->prepare("DELETE FROM `procurement_plans` WHERE item_name LIKE ?")->execute([ITEM_PREFIX . '%']);
+    $planStmt = $pdo->prepare("SELECT id FROM `procurement_plans` WHERE item_name LIKE ?");
+    $planStmt->execute([ITEM_PREFIX . '%']);
+    $planIds = $planStmt->fetchAll(PDO::FETCH_COLUMN);
+    if ($planIds) {
+        $inP = implode(',', array_fill(0, count($planIds), '?'));
+        $pdo->prepare("DELETE FROM `approvals` WHERE entity_type = 'procurement_plan' AND entity_id IN ({$inP})")->execute($planIds);
+        $pdo->prepare("DELETE FROM `procurement_plans` WHERE id IN ({$inP})")->execute($planIds);
+    }
     $pdo->prepare("DELETE FROM `vendors` WHERE vendor_code LIKE ?")->execute([ITEM_PREFIX . '%']);
 }
 
@@ -117,6 +124,30 @@ try {
         $userA
     );
     check('setup: สร้างผู้ขาย fixture สำเร็จ', $fixtureVendorId > 0);
+
+    // ทดสอบว่าแผนที่ยัง pending ไม่สามารถนำไปอ้างอิงสร้างรายงานขอซื้อขอจ้างได้ ก่อนอนุมัติแผน fixture
+    $threwUnapprovedPlan = false;
+    try {
+        createProcurementRequest(
+            [
+                'title' => ITEM_PREFIX . '0 แผนยังไม่อนุมัติ',
+                'fiscal_year_id' => $fyId,
+                'procurement_plan_id' => $fixturePlanId,
+            ],
+            [['item_name' => 'กระดาษ A4', 'quantity' => 1, 'unit' => 'รีม', 'estimated_unit_price' => '150.00']],
+            $userA
+        );
+    } catch (InvalidArgumentException $e) {
+        $threwUnapprovedPlan = true;
+    }
+    check('setup: แผนจัดซื้อที่ยังไม่อนุมัติ (pending) ถูกปฏิเสธก่อนอนุมัติจริง', $threwUnapprovedPlan);
+
+    if (canApprove('procurement.plan.approve', $userA, $userB)) {
+        decideProcurementPlan($fixturePlanId, 'approve', 'อนุมัติแผน fixture สำหรับทดสอบรายงานขอซื้อขอจ้าง', $userB);
+    } else {
+        $pdo->prepare("UPDATE `procurement_plans` SET status = 'approved' WHERE id = ?")->execute([$fixturePlanId]);
+    }
+    check('setup: อนุมัติแผนจัดซื้อจัดจ้าง fixture สำเร็จ (status = approved)', procurementPlanGet($fixturePlanId)['status'] === 'approved');
 
     // id ที่ไม่มีอยู่จริงแน่ๆ สำหรับกรณีทดสอบ 5
     $bogusPlanId   = (int)$pdo->query("SELECT MAX(id) + 999999 FROM `procurement_plans`")->fetchColumn();
@@ -237,7 +268,7 @@ try {
     echo "    -> ข้อความจริง (5b): {$exMsg5b}\n";
 
     // -----------------------------------------------------------
-    // ข้อ 6: ไม่ระบุ procurement_plan_id/vendor_id เลย (ทั้งคู่เป็น optional) → สร้างสำเร็จ
+    // ข้อ 6: ไม่ระบุ procurement_plan_id/vendor_id เลย (ทั้งคู่เป็น optional) -> สร้างสำเร็จ
     // ค่าทั้งสองเป็น NULL
     // -----------------------------------------------------------
     $req6Id = createProcurementRequest(

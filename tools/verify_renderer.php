@@ -178,6 +178,8 @@ try {
         $userA
     );
     check('setup: สร้างรายงานขอซื้อขอจ้าง fixture สำเร็จ', $prId > 0);
+    $pdo->prepare("UPDATE `procurement_requests` SET status = 'approved' WHERE id = ?")->execute([$prId]);
+    check('setup: อนุมัติรายงานขอซื้อขอจ้าง fixture สำเร็จ (status = approved)', procurementRequestGet($prId)['status'] === 'approved');
 
     // ---- committees fixture ----
     $committeeId = committeeCreate(
@@ -331,7 +333,7 @@ try {
     check('5. contractDocumentData: amount ถูกต้อง', $ctData['amount'] === '100,000.00');
     check('5. contractDocumentData: wht_rate ถูกต้อง', $ctData['wht_rate'] === '1.00');
     check('5. contractDocumentData: wht_amount ถูกต้อง (100000*1%=1000.00)', $ctData['wht_amount'] === '1,000.00');
-    check('5. contractDocumentData: fine_rate format ถูกต้อง (4 ตำแหน่ง)', $ctData['fine_rate'] === '0.1000');
+    check('5. contractDocumentData: fine_rate format ถูกต้อง (แสดงเป็นร้อยละ 2 ตำแหน่ง: 0.1 -> 10.00)', $ctData['fine_rate'] === '10.00');
     check('5. contractDocumentData: warranty_months ถูกต้อง', $ctData['warranty_months'] === '12');
     check('5. contractDocumentData: milestones มี 2 งวด', count($ctData['milestones']) === 2);
     check('5. contractDocumentData: milestones[0].milestone_no = "1"', $ctData['milestones'][0]['milestone_no'] === '1');

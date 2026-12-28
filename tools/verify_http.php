@@ -110,15 +110,20 @@ function httpRequest(string $url, int $timeoutSec = 5): array {
 }
 
 // ---------- 1) หา base URL ----------
-$envPath = __DIR__ . '/../.env';
-$env     = loadDotEnv($envPath);
-$default = 'http://localhost/noncenter/KNHRE';
+$envPath       = __DIR__ . '/../.env';
+$env           = loadDotEnv($envPath);
+$projectFolder = basename(dirname(__DIR__));
+$default       = 'http://localhost/' . rawurlencode($projectFolder);
 
+$cliArg    = isset($argv[1]) ? trim((string)$argv[1]) : '';
 $candidate = $env['APP_URL'] ?? '';
 $base      = $default;
-$source    = "ค่าเริ่มต้น ({$default})";
+$source    = "ตรวจจับอัตโนมัติจากโฟลเดอร์โปรเจกต์ ({$default})";
 
-if (looksLikeUsableUrl($candidate)) {
+if ($cliArg !== '' && looksLikeUsableUrl($cliArg)) {
+    $base   = rtrim($cliArg, '/');
+    $source = "อาร์กิวเมนต์ CLI ({$base})";
+} elseif (looksLikeUsableUrl($candidate)) {
     $candidate = rtrim($candidate, '/');
     $probe     = httpRequest($candidate . '/', 5);
     if ($probe['connected'] && in_array($probe['status'], [200, 301, 302], true)) {
@@ -128,7 +133,7 @@ if (looksLikeUsableUrl($candidate)) {
         $reason = $probe['connected']
             ? "ตอบกลับ HTTP {$probe['status']} ที่หน้าแรก ซึ่งดูไม่ใช่ path ที่ใช้งานได้จริงในเครื่องนี้"
             : 'เชื่อมต่อไม่ได้เลย';
-        echo "หมายเหตุ: APP_URL ใน .env คือ \"{$candidate}\" แต่ {$reason} — จะใช้ URL สำรองแทน\n";
+        echo "หมายเหตุ: APP_URL ใน .env คือ \"{$candidate}\" แต่ {$reason} — จะใช้ URL สำรอง {$default} แทน\n";
     }
 }
 

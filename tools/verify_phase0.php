@@ -125,20 +125,20 @@ function expectedReferenceCounts(): array
     return [
         'departments'         => 24,  // install.sql
         'users'               => 1,   // install.sql (admin คนเดียว)
-        'settings'            => 33,  // install.sql (32 เดิม + maintenance_message ที่เพิ่มระหว่างงานนี้)
-        'permissions'         => 36,  // pm_rbac.sql
+        'settings'            => 33,  // install.sql
+        'permissions'         => 37,  // pm_rbac.sql (+ report.audit.manage)
         'roles'               => 9,   // pm_rbac.sql
-        'role_permissions'    => 133, // pm_rbac.sql (สร้างจาก SELECT ... JOIN หลายก้อน)
-        'page_permissions'    => 69,  // pm_rbac.sql (H01 Task 2 เพิ่ม pm/report/monthly.php)
+        'role_permissions'    => 138, // pm_rbac.sql (+ report.audit.manage & technician inventory access)
+        'page_permissions'    => 84,  // pm_rbac.sql (+ OAuth/API/Multi-Warehouse/Asset 360 & Smart Repair 2.0 pages)
         'user_roles'          => 1,   // pm_rbac.sql (admin ได้บทบาท admin โดยตรง ไม่ใช่ staff)
         'fiscal_years'        => 3,   // pm_fiscal_docs.sql
-        'doc_types'           => 14,  // pm_fiscal_docs.sql (B04 Task 2 เพิ่ม 'mcnt' ตรวจนับวัสดุคงคลัง)
-        'material_categories' => 10,  // pm_master.sql
-        'units'               => 15,  // pm_master.sql
+        'doc_types'           => 22,  // pm_fiscal_docs.sql (14 แกนหลัก + trn, rep, pwo, cal, atr, aln, mdsp, mln)
+        'material_categories' => 13,  // pm_master.sql (+ drug, thai_herb, dental)
+        'units'               => 20,  // pm_master.sql (+ tablet, capsule, vial, ampoule, test)
         'funding_sources'     => 6,   // pm_master.sql
         'asset_categories'    => 12,  // pm_master.sql
         'org_signatories'     => 4,   // pm_master.sql
-        'nav_items'           => 37,  // pm_nav.sql (C04 Task 2 เพิ่ม id=66 "รายละเอียดครุภัณฑ์"; แก้ซ้ำซ้อนระบบครุภัณฑ์เพิ่ม id=67 "ทะเบียนครุภัณฑ์" อีกแถว — ทั้งสองแถวเป็นแถวใหม่จริง ไม่ใช่เปิดใช้งานโครงเดิม id=66 ถูกปิด is_active=0 ไปแล้วแต่ยังนับเป็นแถวอยู่)
+        'nav_items'           => 46,  // pm_nav.sql (+ อนุมัติ/จ่ายใบเบิก, Multi-Warehouse 68-69, Modules A-F 70-74)
         'notification_rules'  => 5,   // pm_notification_rules.sql (B06 Task 1)
     ];
 }
@@ -220,16 +220,52 @@ function main(): int
             $currentDb === $dbName
         );
 
-        // 4) dbUpgradeCheck() ต้องคืน array ว่าง — install.sql กับ _upgradeExpectedTables() ต้องตรงกัน
+        // 4) หลังโหลด SQL ล้วน ต้องไม่มี missing_table หรือ missing_column เลย
+        //    (ส่วน doc_templates และ audit_checklist เป็น PHP seed ที่เติมผ่าน dbUpgradeRun() ด้านล่าง)
+        $preUpgradeIssues = dbUpgradeCheck($verifyPdo);
+        $structuralIssues = array_values(array_filter(
+            $preUpgradeIssues,
+            static fn(array $iss): bool => in_array($iss['type'] ?? '', ['missing_table', 'missing_column'], true)
+        ));
+        if ($structuralIssues !== []) {
+            echo "\nพบความไม่ตรงกันของโครงสร้างตาราง/คอลัมน์ระหว่าง DB/install.sql กับ _upgradeExpectedTables():\n";
+            foreach ($structuralIssues as $issue) {
+                echo "  - [{$issue['type']}] {$issue['label']}\n";
+            }
+        }
+        check(
+            'หลังโหลด install.sql + seeds ไม่พบ missing_table หรือ missing_column เลย',
+            $structuralIssues === []
+        );
+
+        // รัน dbUpgradeRun() บนฐานชั่วคราวเพื่อเติม PHP seeds (เช่น doc_templates, audit_checklist)
+        // หมายเหตุ: seedDocumentTemplates()/seedAuditChecklistItems() อ่าน global $pdo จึงชี้ $GLOBALS['pdo'] ไปที่ $verifyPdo ชั่วคราว
+        $prevGlobalPdo = $GLOBALS['pdo'] ?? null;
+        $GLOBALS['pdo'] = $verifyPdo;
+        try {
+            $upgradeRes = dbUpgradeRun($verifyPdo);
+        } finally {
+            $GLOBALS['pdo'] = $prevGlobalPdo;
+        }
+        if (!empty($upgradeRes['errors'])) {
+            echo "\nพบข้อผิดพลาดระหว่างรัน dbUpgradeRun() บนฐานชั่วคราว:\n";
+            foreach ($upgradeRes['errors'] as $err) {
+                echo "  - {$err}\n";
+            }
+        }
+        check('dbUpgradeRun() บนฐานชั่วคราวทำงานสำเร็จโดยไม่มี error', empty($upgradeRes['errors']));
+
         $issues = dbUpgradeCheck($verifyPdo);
         if ($issues !== []) {
-            echo "\nพบความไม่ตรงกันระหว่าง DB/install.sql กับ _upgradeExpectedTables():\n";
+            echo "\nพบรายการคงค้างจาก dbUpgradeCheck() หลังรัน dbUpgradeRun():\n";
             foreach ($issues as $issue) {
                 echo "  - [{$issue['type']}] {$issue['label']}\n";
             }
         }
-        check('dbUpgradeCheck() บนฐานที่ติดตั้งใหม่คืน array ว่าง (install.sql ตรงกับ _upgradeExpectedTables())',
-            $issues === []);
+        check(
+            'dbUpgradeCheck() บนฐานที่ติดตั้งใหม่ + dbUpgradeRun() คืน array ว่าง',
+            $issues === []
+        );
 
         // 5) จำนวนแถวของตารางอ้างอิงตรงตามที่ seed ควรสร้าง (รอบแรก)
         $expected = expectedReferenceCounts();
@@ -238,6 +274,9 @@ function main(): int
         foreach ($expected as $table => $expectedCount) {
             $actual = $firstCounts[$table];
             echo "  {$table}: คาดหวัง {$expectedCount} จริง {$actual}\n";
+        }
+        foreach ($expected as $table => $expectedCount) {
+            $actual = $firstCounts[$table];
             check("{$table} มี {$expectedCount} แถวตามที่ seed ควรสร้าง (รอบแรก)", $actual === $expectedCount);
         }
 

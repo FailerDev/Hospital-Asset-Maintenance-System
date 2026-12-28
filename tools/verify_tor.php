@@ -95,14 +95,33 @@ try {
 
     $today = date('Y-m-d');
 
-    // fixture: รายงานขอซื้อขอจ้างจริง (ผ่าน createProcurementRequest() ให้ได้ doc_no/รายการย่อยจริง)
+    // fixture: รายงานขอซื้อขอจ้างจริง (ผ่าน createProcurementRequest() ให้ได้ doc_no/รายการย่อยจริง แล้วอนุมัติให้พร้อมทำ TOR)
     $fixtureRequestId = createProcurementRequest(
         ['title' => ITEM_PREFIX . 'fixture request', 'fiscal_year_id' => $fyId],
         [['item_name' => 'เครื่องพิมพ์', 'quantity' => 1, 'unit' => 'เครื่อง', 'estimated_unit_price' => '15000']],
         $userA
     );
     check('setup: สร้างรายงานขอซื้อขอจ้าง fixture สำเร็จ', $fixtureRequestId > 0);
+
+    $threwPendingReq = false;
+    try {
+        createTorDocument(
+            [
+                'procurement_request_id' => $fixtureRequestId,
+                'title' => ITEM_PREFIX . '0 TOR บน PR ที่ยังไม่อนุมัติ',
+                'prepared_date' => $today,
+                'fiscal_year_id' => $fyId,
+            ],
+            $userA
+        );
+    } catch (InvalidArgumentException $e) {
+        $threwPendingReq = true;
+    }
+    check('setup: รายงานขอซื้อขอจ้างที่ยัง pending ถูกปฏิเสธก่อนอนุมัติจริง', $threwPendingReq);
+
+    $pdo->prepare("UPDATE `procurement_requests` SET status = 'approved' WHERE id = ?")->execute([$fixtureRequestId]);
     $fixtureRequest = procurementRequestGet($fixtureRequestId);
+    check('setup: รายงานขอซื้อขอจ้าง fixture มีสถานะ approved พร้อมสร้าง TOR', $fixtureRequest['status'] === 'approved');
 
     // fixture: คณะกรรมการจริง (ผ่าน committeeCreate() ให้ได้ doc_no/สมาชิกจริงอย่างน้อย 1 คน)
     $fixtureCommitteeId = committeeCreate(

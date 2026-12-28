@@ -130,8 +130,17 @@ $badRange = (int)$pdo->query(
 )->fetchColumn();
 check('ช่วงวันของทุกปีงบตรงกับสูตร 1 ต.ค. ถึง 30 ก.ย.', $badRange === 0);
 
-$docTypeCount = (int)$pdo->query("SELECT COUNT(*) FROM doc_types")->fetchColumn();
-check('doc_types มีข้อมูลครบ 14 ชนิด', $docTypeCount === 14);
+$corePhase0DocCodes = [
+    'plan', 'proc', 'tor', 'cmd', 'cont', 'bond', 'recv', 'bill',
+    'req', 'rcv', 'ret', 'annu', 'disp', 'mcnt',
+];
+$existingDocCodes = $pdo->query("SELECT code FROM doc_types")->fetchAll(PDO::FETCH_COLUMN);
+$missingCoreDocCodes = array_diff($corePhase0DocCodes, $existingDocCodes);
+$docTypeCount = count($existingDocCodes);
+check(
+    'doc_types มีชนิดเอกสารแกนหลักครบทั้ง 14 ชนิด และจำนวนรวมอย่างน้อย 14 ชนิด (ปัจจุบัน ' . $docTypeCount . ' ชนิด)',
+    count($missingCoreDocCodes) === 0 && $docTypeCount >= 14
+);
 
 $noPrefix = (int)$pdo->query("SELECT COUNT(*) FROM doc_types WHERE prefix = '' OR format_pattern = ''")->fetchColumn();
 check('ทุกชนิดเอกสารมีคำนำหน้าและรูปแบบเลข', $noPrefix === 0);
@@ -343,7 +352,7 @@ $pk = $pdo->query(
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'stock_monthly_summary' AND CONSTRAINT_NAME = 'PRIMARY'
      ORDER BY ORDINAL_POSITION"
 )->fetchAll(PDO::FETCH_COLUMN);
-check('stock_monthly_summary: PK คือ (period_ym, material_id)', $pk === ['period_ym', 'material_id']);
+check('stock_monthly_summary: PK คือ (warehouse_id, period_ym, material_id)', $pk === ['warehouse_id', 'period_ym', 'material_id']);
 
 $fk = $pdo->query(
     "SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS
@@ -403,7 +412,7 @@ check('assets: มีคอลัมน์ใหม่ของ C01 ครบ (�
 $nullCategoryId = (int)$pdo->query(
     "SELECT COUNT(*) FROM assets WHERE category_id IS NULL"
 )->fetchColumn();
-check('assets: ไม่มีแถวใดที่ category_id เป็น NULL (mapping code ↔ category ครบ 1:1)', $nullCategoryId === 0);
+check('assets: ไม่มีแถวใดที่ category_id เป็น NULL (mapping code กับ category ครบ 1:1)', $nullCategoryId === 0);
 
 $col2 = $pdo->query("SHOW COLUMNS FROM asset_depreciation")->fetchAll(PDO::FETCH_COLUMN);
 check('asset_depreciation: มีคอลัมน์ครบ', count(array_diff(
