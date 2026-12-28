@@ -9,7 +9,7 @@
 
 | รายการ | ค่า |
 | --- | --- |
-| เวอร์ชันปัจจุบัน | **20261228-2** |
+| เวอร์ชันปัจจุบัน | **20261228-3** |
 | วันที่ออกเวอร์ชัน | 2026-12-28 |
 | แหล่งความจริงของเวอร์ชัน | ไฟล์ `VERSION` ที่ราก project (บรรทัดเดียว) |
 | ฟังก์ชันอ่านเวอร์ชัน | `appVersion()` ใน `src/functions.php` |
@@ -63,12 +63,21 @@
 | ระบบบริหารสัญญา (หลักประกัน ตรวจรับ เบิกจ่าย) | [x] | `public/pm/contract/`, `src/modules/contract/` | ตรวจรับครุภัณฑ์คำนวณวันหมดประกันอัตโนมัติและรองรับแตกรายชิ้น |
 | ระบบออกเอกสารราชการ และชุดตรวจ สตง./ว.804 | [x] | `public/pm/document/`, `src/modules/documents/` | เทมเพลตเอกสาร เลขที่เอกสารอัตโนมัติ 22 ชนิดเอกสาร |
 | ระบบความปลอดภัย 2FA / ThaiD / ProviderID / RBAC | [x] | `src/modules/shared/permission.php`, `src/totp.php`, `public/auth_*.php` | แยกสิทธิ์ `canManageRepairs()` / `canManageAssets()` และสิทธิ์ไฟล์แนบ 18 ชนิด |
-| ชุดส่วนต่อประสาน FL-CLAIM UI ปฏิทิน พ.ศ. และตัวเลือกไฟล์ | [x] | `public/assets/css/kit.css`, `public/assets/js/fl_thai_date.js`, `public/assets/js/fl_file_picker.js` | ปฏิทิน พ.ศ. ตัวเลือกไฟล์ลากวาง (`.ffp`) และ Body-Portaled Fixed Combobox ทั้งระบบ |
+| ชุดส่วนต่อประสาน FL-CLAIM UI ปฏิทิน พ.ศ. และตัวเลือกไฟล์ | [x] | `public/assets/css/kit.css`, `public/assets/js/fl_thai_date.js`, `public/assets/js/fl_file_picker.js`, `public/assets/js/fl_responsive_tables.js` | ปฏิทิน พ.ศ. ตัวเลือกไฟล์ลากวาง (`.ffp`) แปลงตารางเป็น Mobile Cards อัตโนมัติ และ Body-Portaled Fixed Combobox ทั้งระบบ |
 | เครื่องมือตรวจสอบอัตโนมัติ | [x] | `tools/verify_*.php` (51 สคริปต์), `tools/verify_all.php` | `tools/verify_all.php` ผ่านครบ 50/50 ชุดทดสอบ (Exit Code `0`) |
 
 ---
 
 ## 3. ประวัติการพัฒนาแยกตามเวอร์ชัน (Changelog)
+
+### [20261228-3] - 2026-12-28
+
+รวมภาษาออกแบบ Executive Bento ทั้งระบบ ปรับโฉมหน้า Hub หลักทั้ง 3 หน้า เพิ่มเครื่องยนต์แปลงตารางเป็น Mobile Cards อัตโนมัติครบ 66 หน้า และแก้คิวรีวิเคราะห์จำหน่ายครุภัณฑ์
+
+- [x] ปรับโฉมหน้า Hub หลักทั้ง 3 หน้า (`public/index.php`, `public/pm/index.php`, `public/pm/inventory/index.php`) เป็น Executive Bento Workspace พร้อมแถบ KPI 4 การ์ด, ปุ่มกรอง Pill, กราฟแท่งแนวตั้งโทนสีเดียวมี Callout ลอย, และการ์ดปฏิบัติการ 2x2 รองรับ Light/Dark Mode และทุกอุปกรณ์
+- [x] รวมภาษาออกแบบทั้งระบบเป็น Executive Bento ใน `public/assets/css/kit.css` (`.fl-box`, `.fl-banner.fl-hero`, `.fl-kpi`/`.fl-stat`, `.fl-table`, `.fl-pill`, `.fl-segmented`, `.fl-status`) และปรับโฉม `public/repair_list.php` (แถบ Bento KPI 4 ช่อง, การ์ด Workspace เดียว, ปุ่มจัดการ Outline `32px`, Mobile Ticket Cards และแถบสถานะไร้ Scrollbar)
+- [x] เพิ่ม Global Automatic Mobile Table-to-Card Engine (`public/assets/js/fl_responsive_tables.js` + `kit.css` + `src/footer.php`) แปลงตาราง `.fl-table` ทุกหน้าบนมือถือเป็น Mobile Cards อัตโนมัติ (ทดสอบ Headless Chrome ครบ 66/66 หน้า 276 รอบผ่าน 100%)
+- [x] แก้ SQL คำนวณต้นทุนซ่อมสะสม BER/TCO ใน `public/pm/asset/disposal.php` ให้ตรง Schema จริง โหลดทะเบียนครุภัณฑ์ครบ 247 รายการโดยไม่มีแจ้งเตือนผิดพลาด
 
 ### [20261228-2] - 2026-12-28
 
