@@ -772,7 +772,7 @@ include __DIR__ . '/../src/header.php';
                             </div>
                             <div>
                                 <label for="f_drw_attachment" class="cc-label">แนบรูปหลังซ่อม / ใบเสนอราคา (ถ้ามี)</label>
-                                <input type="file" name="tech_attachment" id="f_drw_attachment" accept="image/jpeg,image/png,image/webp,application/pdf" class="cc-input" style="padding-top:6px;">
+                                <input type="file" name="tech_attachment" id="f_drw_attachment" accept="image/jpeg,image/png,image/webp,application/pdf" class="cc-input">
                             </div>
                         </div>
 

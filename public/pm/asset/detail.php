@@ -719,7 +719,7 @@ include __DIR__ . '/../../../src/header.php';
                     <?php echo csrfField(); ?>
                     <input type="hidden" name="action" value="upload_file">
                     <input type="hidden" name="asset_id" value="<?php echo (int)$assetId; ?>">
-                    <input type="file" name="asset_file" accept=".jpg,.jpeg,.png,.webp,.pdf" required class="cc-input" style="width:auto;">
+                    <input type="file" name="asset_file" accept=".jpg,.jpeg,.png,.webp,.pdf" required class="cc-input">
                     <button type="submit" class="cc-btn cc-btn-primary cc-btn-sm"><i class="fa-solid fa-upload"></i> อัปโหลดไฟล์เพิ่ม</button>
                 </form>
                 <?php endif; ?>

@@ -167,14 +167,17 @@
     </script>
 
     <?php
-    $thaiDatePath = __DIR__ . '/../public/assets/js/fl_thai_date.js';
-    $thaiDateVer  = file_exists($thaiDatePath) ? filemtime($thaiDatePath) : '1';
-    $scriptPath   = __DIR__ . '/../public/assets/js/script.js';
-    $scriptVer    = file_exists($scriptPath) ? filemtime($scriptPath) : '1';
-    $swPath       = __DIR__ . '/../public/sw.js';
-    $swVer        = file_exists($swPath) ? filemtime($swPath) : '1';
+    $thaiDatePath   = __DIR__ . '/../public/assets/js/fl_thai_date.js';
+    $thaiDateVer    = file_exists($thaiDatePath) ? filemtime($thaiDatePath) : '1';
+    $filePickerPath = __DIR__ . '/../public/assets/js/fl_file_picker.js';
+    $filePickerVer  = file_exists($filePickerPath) ? filemtime($filePickerPath) : '1';
+    $scriptPath     = __DIR__ . '/../public/assets/js/script.js';
+    $scriptVer      = file_exists($scriptPath) ? filemtime($scriptPath) : '1';
+    $swPath         = __DIR__ . '/../public/sw.js';
+    $swVer          = file_exists($swPath) ? filemtime($swPath) : '1';
     ?>
     <script src="assets/js/fl_thai_date.js?v=<?php echo $thaiDateVer; ?>"></script>
+    <script src="assets/js/fl_file_picker.js?v=<?php echo $filePickerVer; ?>"></script>
     <script src="assets/js/script.js?v=<?php echo $scriptVer; ?>" onerror="this.remove()"></script>
 
     <!-- PWA: Service Worker + Install Prompt -->

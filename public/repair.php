@@ -669,7 +669,7 @@ include __DIR__ . '/../src/header.php';
                                 <label for="repair_photos" class="cc-label">
                                     <i class="fa-solid fa-camera fl-t-brand mr-1"></i>แนบรูปถ่ายอาการเสีย / หน้าจอ Error (สูงสุด 3 ไฟล์ · JPG, PNG, WebP, PDF)
                                 </label>
-                                <input type="file" name="repair_photos[]" id="repair_photos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple class="cc-input" style="padding-top:6px;">
+                                <input type="file" name="repair_photos[]" id="repair_photos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple class="cc-input">
                                 <div id="photoPreviewList" class="flex flex-wrap gap-2 mt-2"></div>
                             </div>
 

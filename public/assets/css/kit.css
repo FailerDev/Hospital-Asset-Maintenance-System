@@ -1559,6 +1559,222 @@ body {
 }
 
 /* =========================================================
+   FL-CLAIM THAI DRAG-AND-DROP FILE PICKER (.ffp)
+   ========================================================= */
+.cc-input[type="file"] {
+  padding: 4px 10px;
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.cc-input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--from) 30%, var(--border));
+  background: color-mix(in srgb, var(--from) 8%, var(--sunken));
+  color: var(--heading, var(--ink-strong));
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cc-input[type="file"]::file-selector-button:hover {
+  background: color-mix(in srgb, var(--from) 15%, var(--surface));
+  border-color: var(--from);
+}
+
+.ffp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--from) 38%, var(--border));
+  border-radius: var(--radius-btn);
+  background: color-mix(in srgb, var(--from) 4%, var(--surface));
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+form.flex:not(.flex-col) > .ffp {
+  width: auto;
+  flex: 1 1 16rem;
+  max-width: 28rem;
+}
+
+.ffp:hover,
+.ffp:focus-within,
+.ffp.ffp-over {
+  border-color: var(--from);
+  background: color-mix(in srgb, var(--from) 9%, var(--surface));
+}
+
+.ffp:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus, var(--from)) 20%, transparent);
+}
+
+.ffp.ffp-over {
+  border-style: solid;
+}
+
+.ffp.ffp-has {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--from) 45%, var(--border));
+}
+
+.ffp.ffp-off {
+  opacity: 0.6;
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.ffp-tile {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--on-grad, #fff);
+  background: linear-gradient(135deg, var(--from), var(--to));
+  box-shadow: var(--brand-shadow);
+  transition: transform 0.2s ease;
+}
+
+.ffp:hover .ffp-tile,
+.ffp.ffp-over .ffp-tile {
+  transform: translateY(-1.5px) rotate(-4deg);
+}
+
+.ffp-body {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  line-height: 1.3;
+}
+
+.ffp-pick {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.ffp-body-selected {
+  flex-direction: column;
+  justify-content: center;
+}
+
+.ffp-prompt {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ffp-prompt b,
+.ffp-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--heading, var(--ink-strong));
+}
+
+.ffp-or {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-subtle);
+}
+
+.ffp-hint {
+  font-size: 11px;
+  color: var(--ink-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+
+.ffp-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ffp-meta {
+  font-size: 11px;
+  color: var(--ink-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ffp-link {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--from);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ffp-x {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--ink-subtle);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ffp-x:hover:not(:disabled) {
+  background: color-mix(in srgb, #dc2626 12%, transparent);
+  color: #dc2626;
+}
+
+.ffp > input[type="file"].ffp-native-input {
+  position: absolute !important;
+  left: 14px !important;
+  bottom: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ffp,
+  .ffp-tile,
+  .ffp-x {
+    transition: none !important;
+  }
+  .ffp:hover .ffp-tile,
+  .ffp.ffp-over .ffp-tile {
+    transform: none !important;
+  }
+}
+
+/* =========================================================
    UTILITY VISIBILITY GUARD (.hidden vs kit.css display:flex)
    ========================================================= */
 .fl-flash.hidden,

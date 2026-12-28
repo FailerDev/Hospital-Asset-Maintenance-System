@@ -734,7 +734,7 @@ include __DIR__ . '/../src/header.php';
 
                 <div>
                     <label for="f_cal_file" class="cc-label"><i class="fa-solid fa-file-pdf fl-t-brand mr-1"></i>แนบไฟล์ใบรับรองสอบเทียบ PDF หรือรูปสติกเกอร์</label>
-                    <input type="file" name="cert_file" id="f_cal_file" accept="application/pdf,image/jpeg,image/png,image/webp" class="cc-input" style="padding-top:6px;">
+                    <input type="file" name="cert_file" id="f_cal_file" accept="application/pdf,image/jpeg,image/png,image/webp" class="cc-input">
                 </div>
             </div>
             <div class="fl-modal-foot">
@@ -896,7 +896,7 @@ include __DIR__ . '/../src/header.php';
 
                 <div>
                     <label for="f_exec_file" class="cc-label">แนบรูปถ่ายการทำ PM / ใบเช็คชีต PDF (ถ้ามี)</label>
-                    <input type="file" name="pm_file" id="f_exec_file" accept="application/pdf,image/jpeg,image/png,image/webp" class="cc-input" style="padding-top:6px;">
+                    <input type="file" name="pm_file" id="f_exec_file" accept="application/pdf,image/jpeg,image/png,image/webp" class="cc-input">
                 </div>
             </div>
             <div class="fl-modal-foot">
