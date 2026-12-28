@@ -256,8 +256,156 @@ include __DIR__ . '/../src/header.php';
 ?>
 
 <style>
-.fl-tabs.fl-tabs-scroll { flex-wrap: nowrap; }
-@media (min-width: 640px) { .fl-tabs.fl-tabs-scroll { flex-wrap: wrap; } }
+.rl-page {
+    --fl-accent: var(--from);
+    --fl-accent-2: var(--to);
+    --fl-surface: var(--surface);
+    --fl-sunken: var(--sunken);
+    --fl-border: var(--border);
+    --fl-text: var(--ink-strong);
+    --fl-text-body: var(--ink);
+    --fl-text-sub: var(--ink-subtle);
+}
+
+/* Scrollbar-Free Executive Status Pill Strip */
+.rl-pill-strip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    overflow-x: auto;
+    max-width: 100%;
+    padding: 2px 1px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.rl-pill-strip::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
+@media (min-width: 1120px) {
+    .rl-pill-strip {
+        flex-wrap: wrap;
+        overflow-x: visible;
+    }
+}
+.rl-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 6px 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text-body);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.16s ease;
+}
+.rl-status-pill:hover:not(.is-active) {
+    border-color: color-mix(in srgb, var(--fl-accent) 45%, var(--fl-border));
+    background: color-mix(in srgb, var(--fl-sunken) 58%, var(--fl-surface));
+    color: var(--fl-text);
+}
+.rl-status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fl-accent) 14%, var(--fl-sunken));
+    color: var(--fl-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}
+.dark .rl-status-badge {
+    background: var(--fl-text);
+    color: var(--page);
+}
+.rl-status-pill.is-active {
+    background: var(--fl-text);
+    border-color: var(--fl-text);
+    color: var(--fl-surface);
+    font-weight: 600;
+    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.30);
+}
+.rl-status-pill.is-active .rl-status-badge {
+    background: var(--fl-surface);
+    color: var(--fl-text);
+}
+.dark .rl-status-pill.is-active .rl-status-badge {
+    background: var(--page);
+    color: var(--fl-text);
+}
+
+/* Mobile Ticket Cards (< 768px) */
+.rl-mob-card {
+    border-radius: 16px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    box-shadow: var(--shadow-card);
+    padding: 14px 15px;
+    min-width: 0;
+}
+.rl-code-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--fl-border) 85%, transparent);
+    background: color-mix(in srgb, var(--fl-sunken) 65%, var(--fl-surface));
+    color: var(--fl-text);
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.rl-mob-symptom {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--fl-border) 72%, transparent);
+    background: color-mix(in srgb, var(--fl-sunken) 52%, var(--fl-surface));
+    color: var(--fl-text-body);
+    font-size: 12.5px;
+    line-height: 1.5;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+.rl-mob-iconbtn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--fl-border);
+    background: var(--fl-surface);
+    color: var(--fl-text-body);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    text-decoration: none;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.rl-mob-iconbtn:hover {
+    background: color-mix(in srgb, var(--fl-accent) 12%, var(--fl-surface));
+    border-color: color-mix(in srgb, var(--fl-accent) 42%, var(--fl-border));
+    color: var(--fl-text);
+}
+
+@media (max-width: 480px) {
+    #drwActionForm {
+        padding: 12px !important;
+    }
+}
+
 .rl-kanban { display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 12px; align-items: start; }
 @media (min-width: 768px) { .rl-kanban { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1280px) { .rl-kanban { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
@@ -292,7 +440,7 @@ include __DIR__ . '/../src/header.php';
 .rl-combo-opt:hover, .rl-combo-opt.is-active { background: var(--t-brand); }
 </style>
 
-<div class="pm-th max-w-7xl mx-auto space-y-5">
+<div class="pm-th rl-page max-w-7xl mx-auto space-y-5">
     <?php echo renderBreadcrumb([
         ['label' => 'หน้าแรก', 'href' => 'index'],
         ['label' => 'ระบบแจ้งซ่อม'],
@@ -444,21 +592,27 @@ include __DIR__ . '/../src/header.php';
         </div>
     </div>
 
-    <!-- Status Pipeline Tabs -->
-    <div class="fl-tabs fl-tabs-scroll overflow-x-auto pb-1" role="tablist">
-        <a href="<?php echo rlEsc($buildSelfUrl(['status' => 'all'])); ?>" class="shrink-0 <?php echo $statusFilter === 'all' ? 'fl-on' : ''; ?>">
-            <i class="fa-solid fa-layer-group text-xs"></i>
+    <!-- Status Pipeline Pills (Scrollbar-Free Executive Capsule Strip) -->
+    <div class="rl-pill-strip" role="tablist" aria-label="กรองตามสถานะงานซ่อม">
+        <?php $isAllSt = ($statusFilter === 'all'); ?>
+        <a href="<?php echo rlEsc($buildSelfUrl(['status' => 'all', 'page' => ''])); ?>"
+           class="rl-status-pill <?php echo $isAllSt ? 'is-active' : ''; ?>"
+           role="tab" aria-selected="<?php echo $isAllSt ? 'true' : 'false'; ?>">
+            <i class="fa-solid fa-layer-group text-xs" aria-hidden="true"></i>
             <span>ทั้งหมด</span>
-            <span class="pm-num text-xs opacity-80">(<?php echo number_format(array_sum($statusCounts)); ?>)</span>
+            <span class="rl-status-badge pm-num"><?php echo number_format(array_sum($statusCounts)); ?></span>
         </a>
         <?php foreach ($validStatuses as $stKey):
             $stMeta = repairStatusMeta($stKey);
             $cnt    = (int)($statusCounts[$stKey] ?? 0);
+            $isStOn = ($statusFilter === $stKey);
         ?>
-        <a href="<?php echo rlEsc($buildSelfUrl(['status' => $stKey])); ?>" class="shrink-0 <?php echo $statusFilter === $stKey ? 'fl-on' : ''; ?>">
-            <i class="fa-solid <?php echo $stMeta['icon']; ?> text-xs"></i>
+        <a href="<?php echo rlEsc($buildSelfUrl(['status' => $stKey, 'page' => ''])); ?>"
+           class="rl-status-pill <?php echo $isStOn ? 'is-active' : ''; ?>"
+           role="tab" aria-selected="<?php echo $isStOn ? 'true' : 'false'; ?>">
+            <i class="fa-solid <?php echo $stMeta['icon']; ?> text-xs" aria-hidden="true"></i>
             <span><?php echo rlEsc($stMeta['label']); ?></span>
-            <span class="pm-num text-xs opacity-80">(<?php echo number_format($cnt); ?>)</span>
+            <span class="rl-status-badge pm-num"><?php echo number_format($cnt); ?></span>
         </a>
         <?php endforeach; ?>
     </div>
@@ -514,8 +668,8 @@ include __DIR__ . '/../src/header.php';
     </div>
 
     <?php else: ?>
-    <!-- ============= Table View ============= -->
-    <div class="fl-box">
+    <!-- ============= Desktop Table View (md+) ============= -->
+    <div id="rlDesktopTableBox" class="hidden md:block fl-box">
         <div class="fl-table-wrap">
             <table class="fl-table min-w-[980px]">
                 <thead>
@@ -630,14 +784,158 @@ include __DIR__ . '/../src/header.php';
         </div>
     </div>
 
+    <!-- ============= Dedicated Mobile Ticket Card List (< md) ============= -->
+    <div id="rlMobileCardList" class="md:hidden space-y-3">
+        <?php if (empty($pagedItems)): ?>
+        <div class="fl-box">
+            <div class="fl-empty py-8">
+                <i class="fa-regular fa-folder-open"></i>
+                <b>ไม่พบรายการงานซ่อมตามตัวกรองที่เลือก</b>
+            </div>
+        </div>
+        <?php else: foreach ($pagedItems as $r):
+            $sm       = repairStatusMeta($r['status']);
+            $um       = repairUrgencyMeta($r['urgency']);
+            $sTone    = $repairToneMap[$r['status']] ?? 'fl-tone-neutral';
+            $uTone    = $urgencyToneMap[$r['urgency']] ?? 'fl-tone-neutral';
+            $docNo    = !empty($r['doc_no']) ? $r['doc_no'] : ('#R' . str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT));
+            $hrs      = (int)($r['age_hours'] ?? 0);
+            $isClosed = in_array($r['status'], ['ซ่อมเสร็จ', 'ซ่อมไม่ได้', 'ยกเลิก'], true);
+            $slaOver  = !$isClosed && (($r['urgency'] === 'ด่วนมาก' && $hrs > 4) || ($r['urgency'] === 'ด่วน' && $hrs > 24) || ($r['urgency'] === 'ปกติ' && $hrs > 72));
+            $trueCost = (float)($r['true_repair_cost'] ?? 0);
+
+            $snClean   = trim((string)($r['serial_number'] ?? ''));
+            if ($snClean === '-' || $snClean === '—') $snClean = '';
+            $locClean  = trim((string)($r['repair_location'] ?? ''));
+            if ($locClean === '-' || $locClean === '—') $locClean = '';
+            $deptClean = trim((string)($r['effective_department_name'] ?? ''));
+            if ($deptClean === '-' || $deptClean === '—') $deptClean = '';
+            $metaLocParts = array_values(array_filter([$locClean, $deptClean]));
+        ?>
+        <article class="rl-mob-card">
+            <!-- Top Row: Ticket Code + Urgency + Status -->
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="rl-code-pill font-mono pm-num"><?php echo rlEsc($docNo); ?></span>
+                    <span class="text-[11px] fl-t-sub truncate"><?php echo rlEsc($typeLabelMap[$r['repair_type'] ?? 'asset'] ?? 'ครุภัณฑ์'); ?></span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1">
+                    <span class="fl-status <?php echo $uTone; ?> text-[11px]">
+                        <i class="fa-solid <?php echo $um['icon']; ?> text-[9px]" aria-hidden="true"></i>
+                        <span><?php echo rlEsc($um['label']); ?></span>
+                    </span>
+                    <span class="fl-status <?php echo $sTone; ?> text-[11px]">
+                        <i class="fa-solid <?php echo $sm['icon']; ?> text-[9px]" aria-hidden="true"></i>
+                        <span><?php echo rlEsc($sm['label']); ?></span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- Main Device / Location Info & Wrapped Symptom -->
+            <div class="mt-2.5 min-w-0">
+                <h3 class="text-sm font-bold fl-t-strong" style="margin:0;word-break:break-word;"><?php echo rlEsc($r['model']); ?></h3>
+                <?php if ($snClean !== '' || !empty($metaLocParts)): ?>
+                <p class="text-xs fl-t-sub mt-0.5" style="word-break:break-word;">
+                    <?php if ($snClean !== ''): ?>
+                    <span class="font-mono pm-num"><?php echo rlEsc($snClean); ?></span><?php echo !empty($metaLocParts) ? ' · ' : ''; ?>
+                    <?php endif; ?>
+                    <?php echo rlEsc(implode(' · ', $metaLocParts)); ?>
+                </p>
+                <?php endif; ?>
+                <div class="rl-mob-symptom"><?php echo rlEsc($r['problem_description'] ?: 'ไม่ระบุรายละเอียดอาการ'); ?></div>
+            </div>
+
+            <!-- Meta Chips: Technician, SLA, Warranty/Cost, Reporter & Thai BE Timestamp -->
+            <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+                <span class="fl-status fl-tone-neutral text-[11px]">
+                    <i class="fa-solid fa-user-gear text-[9px]" aria-hidden="true"></i>
+                    <span><?php echo rlEsc(!empty($r['effective_assigned_to']) ? $r['effective_assigned_to'] : 'ยังไม่มอบหมายช่าง'); ?></span>
+                </span>
+                <?php if ($slaOver): ?>
+                <span class="fl-status fl-tone-bad text-[11px] pm-num">
+                    <i class="fa-solid fa-fire text-[9px]" aria-hidden="true"></i>
+                    <span>เกิน SLA (<?php echo $hrs; ?> ชม.)</span>
+                </span>
+                <?php elseif (($r['clinical_impact'] ?? '') === 'patient_critical' && !$isClosed): ?>
+                <span class="fl-status fl-tone-bad text-[11px]">
+                    <i class="fa-solid fa-heart-pulse text-[9px]" aria-hidden="true"></i>
+                    <span>กระทบผู้ป่วยวิกฤต</span>
+                </span>
+                <?php else: ?>
+                <span class="fl-status fl-tone-info text-[11px] pm-num">
+                    <i class="fa-regular fa-clock text-[9px]" aria-hidden="true"></i>
+                    <span><?php echo $hrs; ?> ชม.</span>
+                </span>
+                <?php endif; ?>
+                <?php if ((int)($r['is_warranty_claim'] ?? 0) === 1): ?>
+                <span class="fl-status fl-tone-ok text-[11px]">
+                    <i class="fa-solid fa-shield-halved text-[9px]" aria-hidden="true"></i>
+                    <span>เคลมประกัน/MA</span>
+                </span>
+                <?php endif; ?>
+                <?php if ($trueCost > 0): ?>
+                <span class="fl-status fl-tone-brand text-[11px] pm-num">
+                    <i class="fa-solid fa-coins text-[9px]" aria-hidden="true"></i>
+                    <span><?php echo number_format($trueCost, 2); ?> บ.</span>
+                </span>
+                <?php endif; ?>
+            </div>
+
+            <p class="text-[11px] fl-t-sub mt-2 pm-num" style="word-break:break-word;">
+                ผู้แจ้ง: <?php echo rlEsc($r['staff_name'] ?: '-'); ?> · <?php echo rlEsc(thaiDate($r['created_at'], true)); ?>
+            </p>
+
+            <!-- Touch-Friendly Action Footer -->
+            <div class="flex items-center gap-1.5 pt-2 mt-2.5 border-t fl-bd">
+                <button type="button" onclick="openRepairDrawer(<?php echo (int)$r['id']; ?>)" class="cc-btn cc-btn-primary cc-btn-sm flex-1 rl-mob-manage-btn">
+                    <i class="fa-solid fa-screwdriver-wrench text-xs" aria-hidden="true"></i>
+                    <span>จัดการงานซ่อม</span>
+                </button>
+                <a href="repair_print?id=<?php echo (int)$r['id']; ?>" target="_blank" class="rl-mob-iconbtn" title="พิมพ์ใบงานขอซ่อม" aria-label="พิมพ์ใบงานขอซ่อม">
+                    <i class="fa-solid fa-print"></i>
+                </a>
+                <a href="repair_print_external?id=<?php echo (int)$r['id']; ?>" target="_blank" class="rl-mob-iconbtn" title="พิมพ์ใบส่งซ่อมภายนอก" aria-label="พิมพ์ใบส่งซ่อมภายนอก">
+                    <i class="fa-solid fa-file-export"></i>
+                </a>
+            </div>
+        </article>
+        <?php endforeach; endif; ?>
+    </div>
+
     <?php if ($totalPages > 1): ?>
     <div class="flex items-center justify-between gap-3 flex-wrap">
         <p class="text-xs fl-t-sub pm-num">หน้า <?php echo $currentPage; ?> จาก <?php echo $totalPages; ?> (ทั้งหมด <?php echo number_format($totalItems); ?> รายการ)</p>
-        <div class="inline-flex flex-wrap gap-1">
-            <?php for ($p = max(1, $currentPage - 3); $p <= min($totalPages, $currentPage + 3); $p++): ?>
-            <a href="<?php echo rlEsc($buildSelfUrl(['page' => $p > 1 ? $p : ''])); ?>" class="cc-btn cc-btn-sm pm-num <?php echo $p === $currentPage ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"><?php echo $p; ?></a>
+        <nav class="inline-flex flex-wrap items-center gap-1" aria-label="เปลี่ยนหน้ารายการงานซ่อม">
+            <a href="<?php echo $currentPage > 1 ? rlEsc($buildSelfUrl(['page' => $currentPage - 1 > 1 ? $currentPage - 1 : ''])) : '#'; ?>"
+               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $currentPage > 1 ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าก่อนหน้า">
+                <i class="fa-solid fa-chevron-left text-xs"></i>
+            </a>
+            <?php
+            $startP = max(1, $currentPage - 2);
+            $endP   = min($totalPages, $currentPage + 2);
+            if ($startP > 1) {
+                echo '<a href="' . rlEsc($buildSelfUrl(['page' => ''])) . '" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">1</a>';
+                if ($startP > 2) {
+                    echo '<span class="px-1 text-xs fl-t-sub">...</span>';
+                }
+            }
+            for ($p = $startP; $p <= $endP; $p++):
+            ?>
+            <a href="<?php echo rlEsc($buildSelfUrl(['page' => $p > 1 ? $p : ''])); ?>"
+               class="cc-btn cc-btn-sm pm-num <?php echo $p === $currentPage ? 'cc-btn-primary' : 'cc-btn-ghost'; ?>"
+               <?php echo $p === $currentPage ? 'aria-current="page"' : ''; ?>><?php echo $p; ?></a>
             <?php endfor; ?>
-        </div>
+            <?php if ($endP < $totalPages) {
+                if ($endP < $totalPages - 1) {
+                    echo '<span class="px-1 text-xs fl-t-sub">...</span>';
+                }
+                echo '<a href="' . rlEsc($buildSelfUrl(['page' => $totalPages])) . '" class="cc-btn cc-btn-ghost cc-btn-sm pm-num">' . $totalPages . '</a>';
+            } ?>
+            <a href="<?php echo $currentPage < $totalPages ? rlEsc($buildSelfUrl(['page' => $currentPage + 1])) : '#'; ?>"
+               class="cc-btn cc-btn-ghost cc-btn-sm <?php echo $currentPage < $totalPages ? '' : 'opacity-40 pointer-events-none'; ?>" aria-label="หน้าถัดไป">
+                <i class="fa-solid fa-chevron-right text-xs"></i>
+            </a>
+        </nav>
     </div>
     <?php endif; ?>
     <?php endif; ?>
@@ -659,7 +957,7 @@ include __DIR__ . '/../src/header.php';
         <div class="fl-modal-body">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <!-- ซ้าย: ข้อมูลใบงาน + ประกัน/MA + รูปถ่าย + ไทม์ไลน์ -->
-                <div class="lg:col-span-5 space-y-4">
+                <div class="lg:col-span-5 space-y-4 min-w-0">
                     <div id="drwSummaryBox" class="p-4 rounded-xl fl-bg-sunken border fl-bd text-xs space-y-2"></div>
 
                     <div id="drwWarrantyAlert" class="hidden fl-flash fl-flash-ok text-xs" style="margin:0;" hidden></div>
@@ -687,7 +985,7 @@ include __DIR__ . '/../src/header.php';
                 </div>
 
                 <!-- ขวา: ฟอร์มปฏิบัติการช่าง + 3 ถังต้นทุน + Cost Guard -->
-                <div class="lg:col-span-7">
+                <div class="lg:col-span-7 min-w-0">
                     <form method="POST" id="drwActionForm" enctype="multipart/form-data" class="space-y-4 p-4 rounded-xl border fl-bd" style="background: var(--surface);">
                         <?php echo csrfField(); ?>
                         <input type="hidden" name="repair_id" id="f_drw_repair_id" value="">
