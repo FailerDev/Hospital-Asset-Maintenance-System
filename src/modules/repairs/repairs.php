@@ -988,9 +988,11 @@ function repairTrueTcoReport(array $filters = []): array
     $grandExternalLabor  = '0.00';
     $grandExternalParts  = '0.00';
     $grandLegacyEst      = '0.00';
+    $grandEstimated      = '0.00';
     $grandTrueTco        = '0.00';
     $warrantyClaimCount  = 0;
 
+    $knownCats    = function_exists('assetCategories') ? assetCategories() : [];
     $byDepartment = [];
     $byCategory   = [];
     $costedRows   = [];
@@ -1025,6 +1027,7 @@ function repairTrueTcoReport(array $filters = []): array
         $grandExternalLabor  = bcadd($grandExternalLabor, $extLabor, 2);
         $grandExternalParts  = bcadd($grandExternalParts, $extParts, 2);
         $grandLegacyEst      = bcadd($grandLegacyEst, $legacyFallback, 2);
+        $grandEstimated      = bcadd($grandEstimated, $estCost, 2);
         $grandTrueTco        = bcadd($grandTrueTco, $trueCost, 2);
 
         $deptKey = (string)$r['department_name'];
@@ -1034,41 +1037,79 @@ function repairTrueTcoReport(array $filters = []): array
                 'repair_count'         => 0,
                 'warehouse_parts_cost' => '0.00',
                 'external_cost'        => '0.00',
+                'estimated_cost'       => '0.00',
                 'true_tco'             => '0.00',
             ];
         }
         $byDepartment[$deptKey]['repair_count']++;
         $byDepartment[$deptKey]['warehouse_parts_cost'] = bcadd($byDepartment[$deptKey]['warehouse_parts_cost'], $whParts, 2);
         $byDepartment[$deptKey]['external_cost']        = bcadd($byDepartment[$deptKey]['external_cost'], bcadd($extSplit, $legacyFallback, 2), 2);
+        $byDepartment[$deptKey]['estimated_cost']       = bcadd($byDepartment[$deptKey]['estimated_cost'], $estCost, 2);
         $byDepartment[$deptKey]['true_tco']             = bcadd($byDepartment[$deptKey]['true_tco'], $trueCost, 2);
 
-        $catKey = (string)($r['asset_category_label'] ?: ($r['asset_category'] ?: 'ทั่วไป'));
+        // จัดกลุ่มตามหมวดครุภัณฑ์จริง (a.category) หรือประเภทระบบงาน (repair_type) แทนชื่อรุ่นรายเครื่อง
+        $rawAssetCat = trim((string)($r['asset_category'] ?? ''));
+        $rawCatLabel = trim((string)($r['asset_category_label'] ?? ''));
+        $repType     = (string)($r['repair_type'] ?? 'asset');
+
+        if ($rawAssetCat !== '' && function_exists('assetCategoryMeta')) {
+            $cm       = assetCategoryMeta($rawAssetCat);
+            $catKey   = 'cat:' . $rawAssetCat;
+            $catLabel = (string)$cm['label'];
+        } elseif ($repType === 'facility') {
+            $catKey   = 'type:facility';
+            $catLabel = 'อาคารสถานที่ / สาธารณูปโภค';
+        } elseif ($repType === 'it_service') {
+            $catKey   = 'type:it_service';
+            $catLabel = 'บริการระบบ IT / เครือข่าย';
+        } elseif ($repType === 'pm_followup') {
+            $catKey   = 'type:pm_followup';
+            $catLabel = 'งานต่อเนื่อง PM / สอบเทียบ';
+        } elseif ($rawCatLabel !== '' && isset($knownCats[$rawCatLabel]) && function_exists('assetCategoryMeta')) {
+            $cm       = assetCategoryMeta($rawCatLabel);
+            $catKey   = 'cat:' . $rawCatLabel;
+            $catLabel = (string)$cm['label'];
+        } else {
+            $catKey   = 'type:general';
+            $catLabel = 'งานซ่อมทั่วไป / ไม่ผูกทะเบียน';
+        }
+
         if (!isset($byCategory[$catKey])) {
             $byCategory[$catKey] = [
-                'category_label' => $catKey,
+                'category_key'   => $catKey,
+                'category_label' => $catLabel,
                 'repair_count'   => 0,
+                'estimated_cost' => '0.00',
                 'true_tco'       => '0.00',
             ];
         }
         $byCategory[$catKey]['repair_count']++;
-        $byCategory[$catKey]['true_tco'] = bcadd($byCategory[$catKey]['true_tco'], $trueCost, 2);
+        $byCategory[$catKey]['estimated_cost'] = bcadd($byCategory[$catKey]['estimated_cost'], $estCost, 2);
+        $byCategory[$catKey]['true_tco']       = bcadd($byCategory[$catKey]['true_tco'], $trueCost, 2);
 
         $costedRows[] = $r;
     }
 
-    usort($byDepartment, fn($a, $b) => bccomp($b['true_tco'], $a['true_tco'], 2));
-    usort($byCategory, fn($a, $b) => bccomp($b['true_tco'], $a['true_tco'], 2));
+    usort($byDepartment, function (array $a, array $b): int {
+        $cmp = bccomp($b['true_tco'], $a['true_tco'], 2);
+        return $cmp !== 0 ? $cmp : ($b['repair_count'] <=> $a['repair_count']);
+    });
+    usort($byCategory, function (array $a, array $b): int {
+        $cmp = bccomp($b['true_tco'], $a['true_tco'], 2);
+        return $cmp !== 0 ? $cmp : ($b['repair_count'] <=> $a['repair_count']);
+    });
 
     return [
-        'repair_count'         => count($costedRows),
-        'warranty_claim_count' => $warrantyClaimCount,
-        'warehouse_parts_total'=> $grandWarehouseParts,
-        'external_labor_total' => $grandExternalLabor,
-        'external_parts_total' => $grandExternalParts,
-        'legacy_external_total'=> $grandLegacyEst,
-        'grand_true_tco'       => $grandTrueTco,
-        'by_department'        => array_values($byDepartment),
-        'by_category'          => array_values($byCategory),
-        'items'                => $costedRows,
+        'repair_count'          => count($costedRows),
+        'warranty_claim_count'  => $warrantyClaimCount,
+        'warehouse_parts_total' => $grandWarehouseParts,
+        'external_labor_total'  => $grandExternalLabor,
+        'external_parts_total'  => $grandExternalParts,
+        'legacy_external_total' => $grandLegacyEst,
+        'grand_estimated_total' => $grandEstimated,
+        'grand_true_tco'        => $grandTrueTco,
+        'by_department'         => array_values($byDepartment),
+        'by_category'           => array_values($byCategory),
+        'items'                 => $costedRows,
     ];
 }
