@@ -88,21 +88,21 @@ input::-ms-clear {
 }
 
 .fl-logo {
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 52px;
   border-radius: var(--radius-tile);
   display: grid;
   place-items: center;
   background: var(--surface);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--shadow-tile);
+  border: 1.5px solid color-mix(in srgb, var(--from) 28%, var(--card-border));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--from) 16%, rgba(15, 23, 42, 0.08));
   overflow: hidden;
   flex-shrink: 0;
 }
 
 .fl-logo img {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   object-fit: contain;
 }
 

@@ -419,10 +419,6 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
 <body class="fl-page antialiased">
     <!-- ============= Full-Width Sticky Frosted Topbar ============= -->
     <header class="fl-hdr no-print">
-        <button id="sidebarToggle" type="button" class="fl-iconbtn hidden" aria-label="เปิดเมนู">
-            <i class="fa-solid fa-bars"></i>
-        </button>
-
         <a href="index.php" class="fl-brand">
             <span class="fl-logo">
                 <img src="<?php echo htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo">
@@ -643,7 +639,6 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
 (function() {
     var side = document.getElementById('appSidebar');
     var backdrop = document.getElementById('sidebarBackdrop');
-    var mobBtn = document.getElementById('sidebarToggle');
     var colBtn = document.getElementById('sidebarCollapseBtn');
     var colIcon = document.getElementById('sidebarCollapseIcon');
 
@@ -665,10 +660,6 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
         setCollapsed(!side.classList.contains('fl-side-mini'));
     });
 
-    mobBtn && mobBtn.addEventListener('click', function() {
-        side && side.classList.toggle('open');
-        backdrop && backdrop.classList.toggle('hidden');
-    });
     backdrop && backdrop.addEventListener('click', function() {
         side && side.classList.remove('open');
         backdrop.classList.add('hidden');
