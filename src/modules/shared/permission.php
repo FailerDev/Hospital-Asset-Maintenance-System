@@ -8,22 +8,118 @@
 // ขอบเขต:    all = ทั้งโรงพยาบาล · department = เฉพาะหน่วยงานตน · own = เฉพาะที่ตนสร้าง
 
 /**
+ * คลังแคชภายในสำหรับระบบสิทธิ์ (permissions, roles, direct_permissions, warehouses)
+ * เพื่อให้ clearPermissionCache() ล้างแคชทั้งหมดได้พร้อมกันอย่างสะอาด
+ */
+function _permCache(string $action, string $bucket = '', int $userId = 0, $value = null)
+{
+    static $store = [];
+    if ($action === 'clear') {
+        if ($userId > 0) {
+            foreach ($store as &$b) {
+                unset($b[$userId]);
+            }
+            unset($b);
+        } else {
+            $store = [];
+        }
+        return null;
+    }
+    if ($action === 'clear_bucket') {
+        if ($userId > 0) {
+            unset($store[$bucket][$userId]);
+        } else {
+            unset($store[$bucket]);
+        }
+        return null;
+    }
+    if ($action === 'has') {
+        return isset($store[$bucket]) && array_key_exists($userId, $store[$bucket]);
+    }
+    if ($action === 'get') {
+        return $store[$bucket][$userId] ?? null;
+    }
+    if ($action === 'set') {
+        $store[$bucket][$userId] = $value;
+        return $value;
+    }
+    return null;
+}
+
+/**
+ * ล้างแคชสิทธิ์ทั้งหมดใน request ปัจจุบัน (ระบุ $userId เพื่อล้างเฉพาะผู้ใช้คนนั้น หรือเว้นว่างเพื่อล้างทั้งหมด)
+ */
+function clearPermissionCache(?int $userId = null): void
+{
+    _permCache('clear', '', $userId !== null ? $userId : 0);
+}
+
+/**
+ * คืนรายการสิทธิ์เฉพาะรายบุคคล (user_permissions overrides) ของผู้ใช้ map ตาม permission_code
+ * รองรับกรณีตาราง user_permissions ยังไม่ถูกสร้าง (คืน [] โดยไม่ error)
+ *
+ * @return array<string, array{permission_id:int, effect:string, scope:string, note:?string}>
+ */
+function userDirectPermissions(?int $userId = null): array
+{
+    global $pdo;
+
+    $userId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0);
+    if ($userId <= 0) {
+        return [];
+    }
+    if (_permCache('has', 'direct_permissions', $userId)) {
+        return _permCache('get', 'direct_permissions', $userId);
+    }
+    if (!isset($pdo) || !($pdo instanceof PDO)) {
+        return [];
+    }
+
+    $sql = "SELECT p.id AS permission_id, p.code, up.effect, up.scope, up.note
+            FROM user_permissions up
+            JOIN permissions p ON p.id = up.permission_id
+            WHERE up.user_id = ?";
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$userId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        // ตาราง user_permissions อาจยังไม่ได้รัน migration — คืนค่าว่างอย่างปลอดภัย
+        return [];
+    }
+
+    $map = [];
+    foreach ($rows as $r) {
+        $map[$r['code']] = [
+            'permission_id' => (int)$r['permission_id'],
+            'effect'        => (string)$r['effect'],
+            'scope'         => (string)$r['scope'],
+            'note'          => $r['note'] !== null ? (string)$r['note'] : null,
+        ];
+    }
+
+    return _permCache('set', 'direct_permissions', $userId, $map);
+}
+
+/**
  * คืน map ของสิทธิ์ทั้งหมดที่ผู้ใช้มี พร้อมขอบเขตที่กว้างที่สุดของแต่ละสิทธิ์
- * ผลลัพธ์ถูกแคชต่อ user_id ภายในหนึ่ง request
+ * ผสานสิทธิ์จากบทบาท (user_roles + role_permissions) กับสิทธิ์เฉพาะรายคน (user_permissions):
+ *   - effect = 'allow': เพิ่มสิทธิ์ (หรือขยายขอบเขตให้กว้างที่สุดหากมีในบทบาทอยู่แล้ว)
+ *   - effect = 'deny' : ลบสิทธิ์ออกจากแผนที่สิทธิ์สุทธิ (Explicit Deny ชนะ Role Allow เสมอ)
+ * ผลลัพธ์ถูกแคชต่อ user_id ภายในหนึ่ง request (ล้างได้ด้วย clearPermissionCache())
  *
  * @return array<string,string>
  */
 function userPermissions(?int $userId = null): array
 {
     global $pdo;
-    static $cache = [];
 
     $userId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0);
     if ($userId <= 0) {
         return [];
     }
-    if (isset($cache[$userId])) {
-        return $cache[$userId];
+    if (_permCache('has', 'permissions', $userId)) {
+        return _permCache('get', 'permissions', $userId);
     }
     if (!isset($pdo) || !($pdo instanceof PDO)) {
         return [];
@@ -52,14 +148,29 @@ function userPermissions(?int $userId = null): array
         return [];
     }
 
-    $names = [1 => 'all', 2 => 'department', 3 => 'own'];
-    $map   = [];
+    $names     = [1 => 'all', 2 => 'department', 3 => 'own'];
+    $scopeRank = ['all' => 1, 'department' => 2, 'own' => 3];
+    $map       = [];
     foreach ($rows as $r) {
         $map[$r['code']] = $names[(int)$r['rank_scope']];
     }
 
-    $cache[$userId] = $map;
-    return $map;
+    // ผสาน user_permissions overrides (Allow เพิ่ม/ขยายขอบเขต, Explicit Deny ระงับสิทธิ์เสมอ)
+    $overrides = userDirectPermissions($userId);
+    foreach ($overrides as $code => $ov) {
+        if ($ov['effect'] === 'deny') {
+            unset($map[$code]);
+            continue;
+        }
+        $ovScope = isset($scopeRank[$ov['scope']]) ? $ov['scope'] : 'all';
+        if (!isset($map[$code])) {
+            $map[$code] = $ovScope;
+        } elseif ($scopeRank[$ovScope] < $scopeRank[$map[$code]]) {
+            $map[$code] = $ovScope;
+        }
+    }
+
+    return _permCache('set', 'permissions', $userId, $map);
 }
 
 /**
@@ -286,14 +397,13 @@ function canApprove(string $code, ?int $createdBy, ?int $userId = null): bool
 function userRoleCodes(?int $userId = null): array
 {
     global $pdo;
-    static $cache = [];
 
     $userId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0);
     if ($userId <= 0) {
         return [];
     }
-    if (isset($cache[$userId])) {
-        return $cache[$userId];
+    if (_permCache('has', 'roles', $userId)) {
+        return _permCache('get', 'roles', $userId);
     }
     if (!isset($pdo) || !($pdo instanceof PDO)) {
         return [];
@@ -304,13 +414,12 @@ function userRoleCodes(?int $userId = null): array
             "SELECT r.code FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?"
         );
         $stmt->execute([$userId]);
-        $cache[$userId] = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $codes = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        return _permCache('set', 'roles', $userId, $codes);
     } catch (PDOException $e) {
         error_log('userRoleCodes failed: ' . $e->getMessage());
         return [];
     }
-
-    return $cache[$userId];
 }
 
 /**
@@ -429,17 +538,16 @@ function assignRoleByCode(PDO $pdo, int $userId, string $roleCode): void
 function userWarehouseGrants(?int $userId = null, bool $refresh = false): array
 {
     global $pdo;
-    static $cache = [];
 
     $userId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0);
     if ($userId <= 0) {
         return [];
     }
     if ($refresh) {
-        unset($cache[$userId]);
+        _permCache('clear_bucket', 'warehouses', $userId);
     }
-    if (isset($cache[$userId])) {
-        return $cache[$userId];
+    if (_permCache('has', 'warehouses', $userId)) {
+        return _permCache('get', 'warehouses', $userId);
     }
     if (!isset($pdo) || !($pdo instanceof PDO)) {
         return [];
@@ -452,8 +560,7 @@ function userWarehouseGrants(?int $userId = null, bool $refresh = false): array
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $map[(int)$row['warehouse_id']] = $row;
         }
-        $cache[$userId] = $map;
-        return $map;
+        return _permCache('set', 'warehouses', $userId, $map);
     } catch (PDOException $e) {
         return [];
     }
@@ -469,14 +576,27 @@ function hasGlobalWarehouseAccess(?int $userId = null): bool
 }
 
 /**
- * ตรวจสิทธิ์ระดับคลัง (Warehouse-Scoped RBAC)
+ * ผู้ใช้มีสิทธิ์เข้าถึงหน้าศูนย์รวมคลังวัสดุ (Warehouse Hub / มุมมองรวมทุกคลัง) หรือไม่
+ * คืน true เมื่อเป็น admin / supply_head หรือได้รับมอบหมายสิทธิ์ใน user_warehouses มากกว่า 1 คลัง
+ */
+function canAccessWarehouseHub(?int $userId = null): bool
+{
+    if (hasGlobalWarehouseAccess($userId)) {
+        return true;
+    }
+    return count(userWarehouseGrants($userId)) > 1;
+}
+
+/**
+ * ตรวจสิทธิ์ระดับคลังแบบ Strict Whitelist (Warehouse-Scoped RBAC)
  *
  * กติกา:
  * 1. ต้องมีสิทธิ์ระดับระบบ ($permCode) ผ่าน can() ก่อนเสมอ
  * 2. admin และ supply_head ผ่านได้ทุกคลัง
- * 3. การขอเบิกวัสดุ (inventory.requisition.create) และการดูรายการวัสดุเพื่อเบิก เปิดให้ผู้มีสิทธิ์ยื่นขอเบิกไปยังคลังปลายทางได้
- * 4. ถ้าผู้ใช้มีการผูก user_warehouses แล้ว จะตรวจสิทธิ์ปฏิบัติการ (รับเข้า/จ่ายออก/อนุมัติ/ตรวจนับ/ปิดงวด) เฉพาะคลังที่ได้รับมอบหมายเท่านั้น
- * 5. ถ้าผู้ใช้ยังไม่ได้ผูก user_warehouses เลยสักแถว (เช่น บัญชีเดิมก่อนตั้งค่าแยกคลัง) ให้คงความเข้ากันได้ย้อนหลังบนคลังพัสดุกลาง (warehouse_id = 1)
+ * 3. รองรับสิทธิ์แบบ OR คั่นด้วย "|" (เช่น "inventory.receipt.create|inventory.material.manage")
+ * 4. การสร้างใบเบิกวัสดุ (inventory.requisition.create) เปิดให้ผู้ใช้ทุกแผนกที่มีสิทธิ์ยื่นขอเบิกไปยังคลังปลายทางได้
+ * 5. หัวหน้าหน่วยงานที่มีสิทธิ์อนุมัติใบเบิกระดับแผนก (inventory.requisition.approve, scope=department) อนุมัติใบเบิกของแผนกตนเองได้
+ * 6. นอกเหนือจากข้อ 2, 4, 5 ใช้ Strict Whitelist จากตาราง user_warehouses เท่านั้น — หากไม่มีแถวสำหรับ $warehouseId จะคืน false เสมอ
  */
 function canOnWarehouse(string $permCode, int $warehouseId, ?int $userId = null): bool
 {
@@ -490,37 +610,6 @@ function canOnWarehouse(string $permCode, int $warehouseId, ?int $userId = null)
         return true;
     }
 
-    // การสร้างใบเบิกวัสดุเป็นการขอเบิก "จาก" คลังปลายทาง ผู้ใช้ทุกแผนกที่มีสิทธิ์สร้างใบเบิกย่อมเลือกคลังปลายทางได้
-    if ($permCode === 'inventory.requisition.create') {
-        return true;
-    }
-
-    $grants = userWarehouseGrants($userId);
-    if (empty($grants)) {
-        if ($permCode === 'inventory.material.view') {
-            return true;
-        }
-        if ($permCode === 'inventory.requisition.approve' && permissionScope($permCode, $userId) === 'department') {
-            return true;
-        }
-        return $warehouseId === 1 && permissionScope($permCode, $userId) === 'all';
-    }
-
-    // หัวหน้าหน่วยงานที่อนุมัติใบเบิกของแผนกตนเอง (scope=department) อนุมัติใบเบิกของแผนกตนได้ไม่ว่าจะเบิกจากคลังไหน
-    if ($permCode === 'inventory.requisition.approve' && permissionScope($permCode, $userId) === 'department') {
-        return true;
-    }
-
-    if (!isset($grants[$warehouseId])) {
-        return $permCode === 'inventory.material.view' && can('inventory.requisition.create', $userId);
-    }
-
-    $g = $grants[$warehouseId];
-    $level = (string)($g['access_level'] ?? 'viewer');
-    if ($level === 'manager') {
-        return true;
-    }
-
     if (strpos($permCode, '|') !== false) {
         foreach (explode('|', $permCode) as $part) {
             $part = trim($part);
@@ -529,6 +618,27 @@ function canOnWarehouse(string $permCode, int $warehouseId, ?int $userId = null)
             }
         }
         return false;
+    }
+
+    // การสร้างใบเบิกวัสดุเป็นการขอเบิก "จาก" คลังปลายทาง ผู้ใช้ทุกแผนกที่มีสิทธิ์สร้างใบเบิกย่อมเลือกคลังปลายทางได้
+    if ($permCode === 'inventory.requisition.create') {
+        return true;
+    }
+
+    // หัวหน้าหน่วยงานที่อนุมัติใบเบิกของแผนกตนเอง (scope=department) อนุมัติใบเบิกของแผนกตนได้ไม่ว่าจะเบิกจากคลังไหน
+    if ($permCode === 'inventory.requisition.approve' && permissionScope($permCode, $userId) === 'department') {
+        return true;
+    }
+
+    $grants = userWarehouseGrants($userId);
+    if (!isset($grants[$warehouseId])) {
+        return false;
+    }
+
+    $g = $grants[$warehouseId];
+    $level = (string)($g['access_level'] ?? 'viewer');
+    if ($level === 'manager') {
+        return true;
     }
 
     switch ($permCode) {
@@ -545,6 +655,32 @@ function canOnWarehouse(string $permCode, int $warehouseId, ?int $userId = null)
         case 'inventory.period.close':
             return (int)($g['can_close_period'] ?? 0) === 1;
         default:
-            return true;
+            return false;
     }
+}
+
+/**
+ * ยามระดับคลัง — หากผู้ใช้ไม่มีสิทธิ์ดำเนินการในคลังที่ระบุ จะส่ง HTTP 403 พร้อมหน้าแจ้งปฏิเสธการเข้าถึงแล้วหยุดการทำงานทันที
+ */
+function requireWarehousePermission(string $permCode, int $warehouseId, ?int $userId = null): void
+{
+    if (canOnWarehouse($permCode, $warehouseId, $userId)) {
+        return;
+    }
+    if (!headers_sent()) {
+        http_response_code(403);
+        header('Content-Type: text/html; charset=UTF-8');
+    }
+    $home = htmlspecialchars(homeUrl(), ENT_QUOTES, 'UTF-8');
+    echo '<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">'
+       . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+       . '<title>403 — ไม่มีสิทธิ์เข้าถึงคลังวัสดุ</title>'
+       . '<style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:1rem}'
+       . '.box{background:#fff;border:1px solid #e2e8f0;border-radius:12px;max-width:460px;width:100%;padding:2rem;text-align:center;box-shadow:0 4px 16px rgba(15,23,42,.06)}'
+       . 'h1{margin:0 0 .5rem;font-size:1.25rem;color:#b91c1c}p{margin:0 0 1.25rem;color:#475569;font-size:.95rem;line-height:1.5}'
+       . 'a{display:inline-block;padding:.55rem 1.1rem;border-radius:8px;background:#14626b;color:#fff;text-decoration:none;font-weight:600;font-size:.9rem}</style>'
+       . '</head><body><div class="box"><h1>403 — ไม่มีสิทธิ์เข้าถึงคลังวัสดุนี้</h1>'
+       . '<p>บัญชีของคุณไม่ได้รับมอบหมายสิทธิ์ดำเนินการในคลังวัสดุที่ร้องขอ กรุณาติดต่อผู้ดูแลระบบหรือหัวหน้าเจ้าหน้าที่พัสดุ</p>'
+       . '<a href="' . $home . '">กลับหน้าหลัก</a></div></body></html>';
+    exit;
 }

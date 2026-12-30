@@ -11,15 +11,6 @@ requirePermission('inventory.requisition.approve');
 require_once __DIR__ . '/../../../src/modules/inventory/requisitions.php';
 require_once __DIR__ . '/../../../src/modules/inventory/warehouses.php';
 
-if (isset($_GET['switch_wh'])) {
-    $sw = trim((string)$_GET['switch_wh']);
-    if ($sw === 'all' || $sw === '0') {
-        setActiveWarehouse(0);
-    } elseif (ctype_digit($sw) && (int)$sw > 0) {
-        setActiveWarehouse((int)$sw);
-    }
-}
-
 if (is_file(__DIR__ . '/_warehouse_bar.php')) {
     require_once __DIR__ . '/_warehouse_bar.php';
 }
@@ -29,8 +20,14 @@ function h(?string $s): string
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 }
 
-$userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-$warehouses = warehouseList(['active_only' => true]);
+$userId       = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+$isGlobalWh   = hasGlobalWarehouseAccess($userId);
+$isDeptScope  = (permissionScope('inventory.requisition.approve', $userId) === 'department');
+$warehouses   = ($isGlobalWh || $isDeptScope)
+    ? warehouseList(['active_only' => true])
+    : userAllowedWarehouses($userId, 'inventory.requisition.approve');
+$noWarehouseAccess = !$isGlobalWh && !$isDeptScope && empty($warehouses);
+
 $warehouseById = [];
 foreach ($warehouses as $w) {
     $warehouseById[(int)$w['id']] = $w;
@@ -59,6 +56,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $targetReq = requisitionGet($postId);
             if ($targetReq === null) {
                 throw new InvalidArgumentException("ไม่พบใบเบิกรหัส {$postId}");
+            }
+            $reqWhId = (int)($targetReq['warehouse_id'] ?? 0);
+            if (!$isDeptScope && !canOnWarehouse('inventory.requisition.approve', $reqWhId, $userId)) {
+                throw new RuntimeException('คุณไม่มีสิทธิ์พิจารณาอนุมัติใบเบิกของคลังวัสดุนี้');
             }
 
             if ($postDecision === 'reject' && $comment === null) {
@@ -121,34 +122,44 @@ $pendingRows = [];
 $countByWh = [];
 $totalAllWh = 0;
 
-try {
-    $allPending = requisitionList([
-        'status'       => 'pending',
-        'scope_sql'    => $scopeSql,
-        'scope_params' => $scopeParams,
-    ]);
+if (!$noWarehouseAccess) {
+    try {
+        $allPending = requisitionList([
+            'status'       => 'pending',
+            'scope_sql'    => $scopeSql,
+            'scope_params' => $scopeParams,
+        ]);
 
-    foreach ($allPending as $ap) {
-        $wid = (int)($ap['warehouse_id'] ?? 1);
-        $countByWh[$wid] = ($countByWh[$wid] ?? 0) + 1;
-        $totalAllWh++;
+        if (!$isGlobalWh && !$isDeptScope) {
+            $allPending = array_values(array_filter(
+                $allPending,
+                fn($r) => canOnWarehouse('inventory.requisition.approve', (int)($r['warehouse_id'] ?? 0), $userId)
+            ));
+        }
+
+        foreach ($allPending as $ap) {
+            $wid = (int)($ap['warehouse_id'] ?? 1);
+            $countByWh[$wid] = ($countByWh[$wid] ?? 0) + 1;
+            $totalAllWh++;
+        }
+
+        $filteredList = $whFilter > 0
+            ? array_values(array_filter($allPending, fn($r) => (int)($r['warehouse_id'] ?? 1) === $whFilter))
+            : $allPending;
+
+        $reqIds = array_map(fn($r) => (int)$r['id'], $filteredList);
+        $itemsByReq = requisitionItemsByIds($reqIds);
+
+        foreach ($filteredList as $row) {
+            $row['items']       = $itemsByReq[(int)$row['id']] ?? [];
+            $row['_can_decide'] = canDecideRequisition($row, $userId)
+                && ($isDeptScope || canOnWarehouse('inventory.requisition.approve', (int)($row['warehouse_id'] ?? 0), $userId));
+            $pendingRows[]      = $row;
+        }
+    } catch (PDOException $e) {
+        error_log('requisition_approve.php (load list): ' . $e->getMessage());
+        $loadError = 'ไม่สามารถโหลดรายการรออนุมัติได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
-
-    $filteredList = $whFilter > 0
-        ? array_values(array_filter($allPending, fn($r) => (int)($r['warehouse_id'] ?? 1) === $whFilter))
-        : $allPending;
-
-    $reqIds = array_map(fn($r) => (int)$r['id'], $filteredList);
-    $itemsByReq = requisitionItemsByIds($reqIds);
-
-    foreach ($filteredList as $row) {
-        $row['items']       = $itemsByReq[(int)$row['id']] ?? [];
-        $row['_can_decide'] = canDecideRequisition($row, $userId);
-        $pendingRows[]      = $row;
-    }
-} catch (PDOException $e) {
-    error_log('requisition_approve.php (load list): ' . $e->getMessage());
-    $loadError = 'ไม่สามารถโหลดรายการรออนุมัติได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
 }
 
 include __DIR__ . '/../../../src/header.php';
@@ -210,7 +221,15 @@ include __DIR__ . '/../../../src/header.php';
         <?php echo renderFlash('bad', $error); ?>
     <?php endif; ?>
 
-    <?php if ($loadError !== null): ?>
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายสิทธิ์อนุมัติประจำคลังวัสดุใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php elseif ($loadError !== null): ?>
         <?php echo renderFlash('bad', $loadError); ?>
     <?php elseif (empty($pendingRows)): ?>
     <section class="fl-box">

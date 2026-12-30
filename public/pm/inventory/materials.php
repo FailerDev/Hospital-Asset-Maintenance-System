@@ -30,9 +30,27 @@ function matFilterQuery(array $f): string
     return $qs ? ('?' . http_build_query($qs)) : '';
 }
 
-$userId       = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+$userId                  = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+$isGlobalWh              = hasGlobalWarehouseAccess($userId);
+$allowedViewWarehouses   = userAllowedWarehouses($userId, 'inventory.material.view');
+$allowedManageWarehouses = userAllowedWarehouses($userId, 'inventory.material.manage');
+$noWarehouseAccess       = !$isGlobalWh && empty($allowedViewWarehouses);
+
 $selectedWhId = activeWarehouseSelection($userId, true);
-$canManage    = can('inventory.material.manage') && ($selectedWhId === null || canOnWarehouse('inventory.material.manage', $selectedWhId, $userId) || hasGlobalWarehouseAccess($userId));
+if ($noWarehouseAccess) {
+    $selectedWhId = null;
+} elseif (!$isGlobalWh) {
+    if ($selectedWhId === null || $selectedWhId <= 0 || !canOnWarehouse('inventory.material.view', $selectedWhId, $userId)) {
+        $selectedWhId = (int)$allowedViewWarehouses[0]['id'];
+        setActiveWarehouse($selectedWhId);
+    }
+}
+
+$canManage = !$noWarehouseAccess && (
+    ($selectedWhId !== null && $selectedWhId > 0)
+        ? canOnWarehouse('inventory.material.manage', $selectedWhId, $userId)
+        : ($isGlobalWh && can('inventory.material.manage'))
+);
 
 // ---------------------------------------------------------------------------
 // AJAX 1: รายละเอียดวัสดุครบ 4 แท็บสำหรับ Modal แก้ไข
@@ -41,6 +59,11 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'material_detail') {
     header('Content-Type: application/json; charset=UTF-8');
     $mid  = (int)($_GET['id'] ?? 0);
     $whId = (int)($_GET['warehouse_id'] ?? 0);
+    if ($noWarehouseAccess || ($whId > 0 && !canOnWarehouse('inventory.material.view', $whId, $userId))) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'คุณไม่มีสิทธิ์ดูข้อมูลวัสดุในคลังนี้'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     try {
         $mat = $mid > 0 ? materialGet($mid) : null;
         if ($mat === null) {
@@ -73,6 +96,11 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'lots') {
     header('Content-Type: application/json; charset=UTF-8');
     $mid  = (int)($_GET['material_id'] ?? 0);
     $whId = isset($_GET['warehouse_id']) && (int)$_GET['warehouse_id'] > 0 ? (int)$_GET['warehouse_id'] : null;
+    if ($noWarehouseAccess || ($whId !== null && !canOnWarehouse('inventory.material.view', $whId, $userId))) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'คุณไม่มีสิทธิ์ดูข้อมูลล็อตในคลังนี้'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     try {
         $mat = $mid > 0 ? materialGet($mid) : null;
         if ($mat === null) {
@@ -81,6 +109,12 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'lots') {
             exit;
         }
         $lots  = lotsForMaterial($mid, false, $whId);
+        if (!$isGlobalWh) {
+            $lots = array_values(array_filter(
+                $lots,
+                fn($l) => canOnWarehouse('inventory.material.view', (int)($l['warehouse_id'] ?? 0), $userId)
+            ));
+        }
         $whMap = [];
         foreach (warehouseList() as $w) {
             $whMap[(int)$w['id']] = $w;
@@ -254,7 +288,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         };
 
         if ($action === 'create') {
-            $payload = $collectPayload($_POST);
+            $payload  = $collectPayload($_POST);
+            $targetWh = (int)($payload['primary_warehouse_id'] ?: ($selectedWhId ?? 0));
+            if (!$isGlobalWh && ($targetWh <= 0 || !canOnWarehouse('inventory.material.manage', $targetWh, $userId))) {
+                throw new RuntimeException('คุณไม่มีสิทธิ์เพิ่มวัสดุในคลังที่เลือก');
+            }
+            if (!$isGlobalWh && $selectedWhId !== null && $selectedWhId > 0 && !canOnWarehouse('inventory.material.manage', $selectedWhId, $userId)) {
+                throw new RuntimeException('คุณไม่มีสิทธิ์จัดการทะเบียนวัสดุในคลังที่กำลังใช้งาน');
+            }
             $newId   = materialCreate($payload, $userId);
             $syncPackUnits($newId, $_POST);
             $_SESSION['mat_success'] = 'เพิ่มรายการวัสดุเรียบร้อยแล้ว';
@@ -263,25 +304,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($id <= 0) {
                 $_SESSION['mat_error'] = 'รหัสอ้างอิงวัสดุไม่ถูกต้อง';
             } else {
-                $payload = $collectPayload($_POST);
-                if (materialUpdate($id, $payload, $userId)) {
-                    // อัปเดต drug_specs / lab_specs แม้ผู้ใช้ล้างค่า
-                    if (isset($payload['drug_specs'])) {
-                        materialDrugSpecsSave($id, $payload['drug_specs']);
-                    }
-                    if (isset($payload['lab_specs'])) {
-                        materialLabSpecsSave($id, $payload['lab_specs']);
-                    }
-                    $syncPackUnits($id, $_POST);
-                    $_SESSION['mat_success'] = 'บันทึกการแก้ไขวัสดุเรียบร้อยแล้ว';
-                } else {
+                $existingMat = materialGet($id);
+                if ($existingMat === null) {
                     $_SESSION['mat_error'] = 'ไม่พบวัสดุที่ต้องการแก้ไข';
+                } else {
+                    $payload  = $collectPayload($_POST);
+                    $curWh    = (int)($selectedWhId ?: ($existingMat['primary_warehouse_id'] ?? 0));
+                    $targetWh = (int)($payload['primary_warehouse_id'] ?: $curWh);
+                    if (!$isGlobalWh && ($curWh <= 0 || !canOnWarehouse('inventory.material.manage', $curWh, $userId))) {
+                        throw new RuntimeException('คุณไม่มีสิทธิ์แก้ไขวัสดุในคลังนี้');
+                    }
+                    if (!$isGlobalWh && $targetWh > 0 && !canOnWarehouse('inventory.material.manage', $targetWh, $userId)) {
+                        throw new RuntimeException('คุณไม่มีสิทธิ์ย้ายคลังหลักไปยังคลังที่เลือก');
+                    }
+                    if (materialUpdate($id, $payload, $userId)) {
+                        // อัปเดต drug_specs / lab_specs แม้ผู้ใช้ล้างค่า
+                        if (isset($payload['drug_specs'])) {
+                            materialDrugSpecsSave($id, $payload['drug_specs']);
+                        }
+                        if (isset($payload['lab_specs'])) {
+                            materialLabSpecsSave($id, $payload['lab_specs']);
+                        }
+                        $syncPackUnits($id, $_POST);
+                        $_SESSION['mat_success'] = 'บันทึกการแก้ไขวัสดุเรียบร้อยแล้ว';
+                    } else {
+                        $_SESSION['mat_error'] = 'ไม่พบวัสดุที่ต้องการแก้ไข';
+                    }
                 }
             }
         } elseif ($action === 'deactivate') {
             $id = (int)($_POST['id'] ?? 0);
+            $existingMat = $id > 0 ? materialGet($id) : null;
+            $checkWh = $existingMat !== null ? (int)($selectedWhId ?: ($existingMat['primary_warehouse_id'] ?? 0)) : 0;
             if ($id <= 0) {
                 $_SESSION['mat_error'] = 'รหัสอ้างอิงไม่ถูกต้อง';
+            } elseif (!$isGlobalWh && ($checkWh <= 0 || !canOnWarehouse('inventory.material.manage', $checkWh, $userId))) {
+                throw new RuntimeException('คุณไม่มีสิทธิ์จำหน่ายวัสดุออกจากคลังนี้');
             } elseif (materialSoftDelete($id, $userId)) {
                 $_SESSION['mat_success'] = 'จำหน่ายวัสดุออกจากทะเบียนใช้งานเรียบร้อยแล้ว';
             } else {
@@ -343,11 +401,13 @@ if ($filter['search'] !== '') {
 }
 
 $allRows = [];
-try {
-    $allRows = materialList($listFilter);
-} catch (Throwable $e) {
-    error_log('materials.php (list): ' . $e->getMessage());
-    $_SESSION['mat_error'] = 'ไม่สามารถโหลดข้อมูลทะเบียนวัสดุได้ในขณะนี้';
+if (!$noWarehouseAccess) {
+    try {
+        $allRows = materialList($listFilter);
+    } catch (Throwable $e) {
+        error_log('materials.php (list): ' . $e->getMessage());
+        $_SESSION['mat_error'] = 'ไม่สามารถโหลดข้อมูลทะเบียนวัสดุได้ในขณะนี้';
+    }
 }
 
 // Pagination ฝั่งเซิร์ฟเวอร์ (50 รายการต่อหน้า)
@@ -408,9 +468,18 @@ include __DIR__ . '/../../../src/header.php';
         </div>
     </div>
 
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายให้เข้าถึงคลังวัสดุใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php else: ?>
     <!-- ============= STICKY WAREHOUSE CONTEXT BAR ============= -->
     <?php echo renderWarehouseContextBar([
-        'allow_all'       => true,
+        'allow_all'       => $isGlobalWh,
         'selected_id'     => $selectedWhId,
         'preserve_params' => [
             'category_id' => $filter['category_id'],
@@ -671,6 +740,7 @@ include __DIR__ . '/../../../src/header.php';
         </div>
         <?php endif; ?>
     </section>
+    <?php endif; ?>
 </div>
 
 <?php if ($canManage): ?>
@@ -729,7 +799,7 @@ include __DIR__ . '/../../../src/header.php';
                 <div class="fl-field">
                     <label for="f_primary_warehouse_id" class="cc-label">คลังหลักที่สังกัด</label>
                     <select id="f_primary_warehouse_id" name="primary_warehouse_id" class="cc-select">
-                        <?php foreach ($allWarehouses as $aw): ?>
+                        <?php foreach ($allowedManageWarehouses as $aw): ?>
                         <option value="<?php echo (int)$aw['id']; ?>" <?php echo ($selectedWhId === (int)$aw['id']) ? 'selected' : ''; ?>>
                             <?php echo h($aw['code'] . ' — ' . $aw['name_th']); ?>
                         </option>

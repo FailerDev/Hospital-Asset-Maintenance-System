@@ -24,16 +24,26 @@ function rtnvConditionMeta(?string $cond): array
     return $map[$key] ?? ['label' => $key, 'class' => 'fl-tone-neutral', 'icon' => 'fa-circle-question'];
 }
 
+$userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
 $loadError  = null;
 $return     = null;
+$forbidden  = false;
 $reqDocMap  = [];
 $returnLotMap = [];
 
 if ($id > 0) {
     try {
         $return = returnGet($id);
+        if ($return !== null) {
+            $docWhId = (int)($return['warehouse_id'] ?? 0);
+            if (!canOnWarehouse('inventory.material.view', $docWhId, $userId)) {
+                http_response_code(403);
+                $forbidden = true;
+                $return = null;
+            }
+        }
         if ($return !== null && !empty($return['items'])) {
             $reqIds = array_values(array_unique(array_filter(array_map(fn($it) => (int)($it['requisition_id'] ?? 0), $return['items']))));
             if ($reqIds) {
@@ -61,7 +71,7 @@ if ($id > 0) {
     }
 }
 
-if ($loadError === null && $return === null) {
+if ($loadError === null && !$forbidden && $return === null) {
     http_response_code(404);
 }
 
@@ -109,7 +119,15 @@ include __DIR__ . '/../../../src/header.php';
         </div>
     </div>
 
-    <?php if ($loadError !== null): ?>
+    <?php if ($forbidden): ?>
+        <section class="fl-box">
+            <div class="fl-empty">
+                <i class="fa-solid fa-lock"></i>
+                <b>ไม่มีสิทธิ์ดูเอกสาร</b>
+                <p>คุณไม่มีสิทธิ์เข้าถึงใบคืนวัสดุของคลังวัสดุนี้</p>
+            </div>
+        </section>
+    <?php elseif ($loadError !== null): ?>
         <section class="fl-box">
             <div class="fl-empty">
                 <i class="fa-solid fa-circle-exclamation"></i>

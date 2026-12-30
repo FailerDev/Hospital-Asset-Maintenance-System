@@ -41,11 +41,26 @@ function whCuratedIcons(): array
 }
 
 $actorId    = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-$manageWhId = isset($_GET['manage_wh']) ? (int)$_GET['manage_wh'] : (isset($_POST['manage_wh']) ? (int)$_POST['manage_wh'] : 1);
+$manageWhId = isset($_GET['manage_wh']) ? (int)$_GET['manage_wh'] : (isset($_POST['manage_wh']) ? (int)$_POST['manage_wh'] : 0);
 $activeView = isset($_GET['view']) && $_GET['view'] === 'users' ? 'users' : 'list';
 
-// เฉพาะผู้ดูแลระดับทั่วทั้งโรงพยาบาล (admin / supply_head) เท่านั้นที่สร้างคลังใหม่หรือมอบสิทธิ์ผู้ใช้ข้ามคลังได้
+// เฉพาะผู้ดูแลระดับทั่วทั้งโรงพยาบาล (admin / supply_head) หรือหัวหน้าคลังระดับ manager ประจำคลังนั้นเท่านั้น
 $isGlobalManager = hasGlobalWarehouseAccess($actorId) || isAdmin();
+$actorGrants     = userWarehouseGrants($actorId);
+$isWarehouseManager = function (int $wid) use ($isGlobalManager, $actorGrants): bool {
+    if ($wid <= 0) {
+        return false;
+    }
+    if ($isGlobalManager) {
+        return true;
+    }
+    return isset($actorGrants[$wid]) && (string)($actorGrants[$wid]['access_level'] ?? '') === 'manager';
+};
+
+$allowedManageWarehouses = $isGlobalManager
+    ? warehouseList()
+    : array_values(array_filter(warehouseList(), fn($w) => $isWarehouseManager((int)$w['id'])));
+$noWarehouseAccess = !$isGlobalManager && empty($allowedManageWarehouses);
 
 // ---------------------------------------------------------------------------
 // POST: สร้างคลัง / แก้ไขคลัง / มอบสิทธิ์เจ้าหน้าที่ประจำคลัง / เพิกถอนสิทธิ์
@@ -67,8 +82,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'create_wh' && !$isGlobalManager) {
                 throw new RuntimeException('เฉพาะผู้ดูแลระบบหรือหัวหน้าพัสดุเท่านั้นที่สามารถสร้างคลังวัสดุใหม่ได้');
             }
-            if ($action === 'update_wh' && !$isGlobalManager && !canOnWarehouse('inventory.material.manage', $whId, $actorId)) {
-                throw new RuntimeException('คุณไม่มีสิทธิ์แก้ไขการตั้งค่าของคลังวัสดุนี้');
+            if ($action === 'update_wh' && !$isWarehouseManager($whId)) {
+                throw new RuntimeException('เฉพาะผู้ดูแลระบบ หัวหน้าพัสดุ หรือหัวหน้าคลัง (Manager) ประจำคลังนี้เท่านั้นที่แก้ไขการตั้งค่าคลังได้');
             }
 
             $catIds = is_array($_POST['category_ids'] ?? null) ? array_map('intval', $_POST['category_ids']) : [];
@@ -114,8 +129,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'assign_user') {
             $targetWhId   = (int)($_POST['warehouse_id'] ?? 0);
             $targetUserId = (int)($_POST['target_user_id'] ?? 0);
-            if (!$isGlobalManager && !canOnWarehouse('inventory.material.manage', $targetWhId, $actorId)) {
-                throw new RuntimeException('คุณไม่มีสิทธิ์กำหนดผู้ดูแลประจำคลังนี้');
+            if (!$isWarehouseManager($targetWhId)) {
+                throw new RuntimeException('เฉพาะผู้ดูแลระบบ หัวหน้าพัสดุ หรือหัวหน้าคลัง (Manager) ประจำคลังนี้เท่านั้นที่กำหนดสิทธิ์เจ้าหน้าที่ได้');
+            }
+            if (!$isGlobalManager && $actorId !== null && $targetUserId === $actorId) {
+                throw new RuntimeException('ไม่อนุญาตให้แก้ไขหรือยกระดับสิทธิ์ประจำคลังของตนเอง');
             }
             if ($targetUserId <= 0) {
                 throw new InvalidArgumentException('กรุณาเลือกเจ้าหน้าที่ที่ต้องการกำหนดสิทธิ์');
@@ -134,8 +152,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'revoke_user') {
             $targetWhId   = (int)($_POST['warehouse_id'] ?? 0);
             $targetUserId = (int)($_POST['target_user_id'] ?? 0);
-            if (!$isGlobalManager && !canOnWarehouse('inventory.material.manage', $targetWhId, $actorId)) {
-                throw new RuntimeException('คุณไม่มีสิทธิ์เพิกถอนผู้ดูแลประจำคลังนี้');
+            if (!$isWarehouseManager($targetWhId)) {
+                throw new RuntimeException('เฉพาะผู้ดูแลระบบ หัวหน้าพัสดุ หรือหัวหน้าคลัง (Manager) ประจำคลังนี้เท่านั้นที่เพิกถอนสิทธิ์เจ้าหน้าที่ได้');
+            }
+            if (!$isGlobalManager && $actorId !== null && $targetUserId === $actorId) {
+                throw new RuntimeException('ไม่อนุญาตให้เพิกถอนสิทธิ์ประจำคลังของตนเอง');
             }
             userWarehouseRevoke($targetUserId, $targetWhId, $actorId);
             $_SESSION['wh_ok'] = 'เพิกถอนสิทธิ์เจ้าหน้าที่ออกจากคลังนี้เรียบร้อยแล้ว';
@@ -164,7 +185,7 @@ unset($_SESSION['wh_ok'], $_SESSION['wh_err']);
 // ---------------------------------------------------------------------------
 // GET: โหลดข้อมูลคลัง หมวดวัสดุ แผนก และรายชื่อผู้ใช้
 // ---------------------------------------------------------------------------
-$warehouses     = warehouseList();
+$warehouses     = $allowedManageWarehouses;
 $mainWarehouses = array_values(array_filter($warehouses, fn($w) => ($w['warehouse_kind'] ?? 'main') === 'main'));
 $subWarehouses  = array_values(array_filter($warehouses, fn($w) => ($w['warehouse_kind'] ?? 'main') !== 'main'));
 $categories     = masterList('material_categories', true);
@@ -275,6 +296,15 @@ include __DIR__ . '/../../../src/header.php';
         <?php echo renderFlash('bad', $flashErr); ?>
     <?php endif; ?>
 
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายเป็นหัวหน้าคลังวัสดุ (Manager) หรือผู้ดูแลระบบ กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบ</p>
+        </div>
+    </section>
+    <?php else: ?>
     <!-- ============= KPI สรุปโครงสร้างคลัง ============= -->
     <div class="fl-kpis">
         <div class="fl-kpi fl-tone-brand">
@@ -340,7 +370,7 @@ include __DIR__ . '/../../../src/header.php';
                         $wid     = (int)$w['id'];
                         $toneCls = whToneClass($w['theme_tone'] ?? 'brand');
                         $active  = (int)$w['is_active'] === 1;
-                        $canEditThis = $isGlobalManager || canOnWarehouse('inventory.material.manage', $wid, $actorId);
+                        $canEditThis = $isWarehouseManager($wid);
                     ?>
                     <tr>
                         <td>
@@ -449,7 +479,7 @@ include __DIR__ . '/../../../src/header.php';
         </div>
 
         <?php if ($manageWarehouse !== null):
-            $canAssignHere = $isGlobalManager || canOnWarehouse('inventory.material.manage', $manageWhId, $actorId);
+            $canAssignHere = $isWarehouseManager($manageWhId);
         ?>
         <div class="fl-box-body space-y-6">
             <?php if ($canAssignHere): ?>
@@ -593,6 +623,7 @@ include __DIR__ . '/../../../src/header.php';
         </div>
         <?php endif; ?>
     </section>
+    <?php endif; ?>
     <?php endif; ?>
 </div>
 

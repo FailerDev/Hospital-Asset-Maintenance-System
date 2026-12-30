@@ -37,7 +37,7 @@ function createStockDisposal(array $header, array $items, ?int $userId = null): 
     }
 
     $actorId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
-    if ($actorId !== null && function_exists('canAccessWarehouse') && !canAccessWarehouse($warehouseId, 'manage', $actorId) && !canAccessWarehouse($warehouseId, 'issue', $actorId)) {
+    if ($actorId !== null && !canOnWarehouse('inventory.material.manage', $warehouseId, $actorId)) {
         throw new RuntimeException('คุณไม่มีสิทธิ์จัดการหรือตัดจำหน่ายวัสดุในคลังนี้');
     }
 
@@ -211,17 +211,20 @@ function decideStockDisposal(int $disposalId, string $decision, ?string $comment
             throw new RuntimeException("ใบตัดจำหน่ายวัสดุนี้มีสถานะ '{$disp['status']}' อยู่แล้ว ตัดสินใจซ้ำไม่ได้");
         }
 
+        $actorId   = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
         $creatorId = $disp['created_by'] !== null ? (int)$disp['created_by'] : null;
-        $allowed = canApprove('inventory.period.close', $creatorId, $userId)
-            || canApprove('inventory.material.manage', $creatorId, $userId)
-            || canApprove('asset.disposal.approve', $creatorId, $userId);
-        if (!$allowed) {
+        $dispWhId  = (int)($disp['warehouse_id'] ?? 0);
+        $hasApprovePerm = canApprove('inventory.period.close', $creatorId, $actorId)
+            || canApprove('inventory.requisition.approve', $creatorId, $actorId)
+            || canApprove('asset.disposal.approve', $creatorId, $actorId);
+        $hasWarehouseScope = hasGlobalWarehouseAccess($actorId)
+            || canOnWarehouse('inventory.period.close|inventory.requisition.approve', $dispWhId, $actorId);
+        if (!$hasApprovePerm || !$hasWarehouseScope) {
             throw new RuntimeException(
-                'ไม่สามารถอนุมัติใบตัดจำหน่ายวัสดุนี้ได้ — คุณไม่มีสิทธิ์อนุมัติ หรือเป็นผู้สร้างใบขอตัดจำหน่ายฉบับนี้เอง'
+                'ไม่สามารถอนุมัติใบตัดจำหน่ายวัสดุนี้ได้ — คุณไม่มีสิทธิ์อนุมัติในคลังนี้ หรือเป็นผู้สร้างใบขอตัดจำหน่ายฉบับนี้เอง'
             );
         }
 
-        $actorId   = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
         $newStatus = ($decision === 'approve') ? 'approved' : 'rejected';
 
         $upd = $pdo->prepare(
@@ -463,6 +466,9 @@ function createStockLoan(array $data, ?int $userId = null): int
     }
 
     $actorId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
+    if ($actorId !== null && !canOnWarehouse('inventory.material.manage', $warehouseId, $actorId)) {
+        throw new RuntimeException('คุณไม่มีสิทธิ์บันทึกรายการยืม-คืนวัสดุในคลังนี้');
+    }
 
     $owns = !$pdo->inTransaction();
     if ($owns) {
@@ -604,6 +610,9 @@ function settleStockLoan(int $loanId, array $settleData = [], ?int $userId = nul
         }
 
         $warehouseId  = (int)$loan['warehouse_id'];
+        if ($actorId !== null && !canOnWarehouse('inventory.material.manage', $warehouseId, $actorId)) {
+            throw new RuntimeException('คุณไม่มีสิทธิ์ปิดบัญชีคืนวัสดุในคลังนี้');
+        }
         $materialId   = (int)$loan['material_id'];
         $fiscalYearId = currentFiscalYearId() ?: (int)$loan['fiscal_year_id'];
         $returnLotId  = null;
@@ -810,6 +819,20 @@ function generateAutoPrFromLowStock(
     ?int $repairId = null
 ): int {
     global $pdo;
+
+    $actorId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null);
+    if ($actorId !== null) {
+        if (!can('procurement.request.create', $actorId)) {
+            throw new RuntimeException('คุณไม่มีสิทธิ์สร้างรายงานขอซื้อขอจ้าง (procurement.request.create)');
+        }
+        if ($warehouseId !== null && $warehouseId > 0) {
+            if (!canOnWarehouse('inventory.material.view|inventory.material.manage', $warehouseId, $actorId)) {
+                throw new RuntimeException('คุณไม่มีสิทธิ์สร้างรายงานขอซื้อขอจ้างสำหรับคลังวัสดุนี้');
+            }
+        } elseif (!hasGlobalWarehouseAccess($actorId)) {
+            throw new RuntimeException('กรุณาระบุคลังวัสดุที่คุณมีสิทธิ์เข้าถึงสำหรับสร้างรายงานขอซื้อขอจ้างอัตโนมัติ');
+        }
+    }
 
     $candidates = lowStockAutoPrCandidates($warehouseId);
     $filterIds  = array_values(array_unique(array_filter(array_map('intval', $selectedMaterialIds), fn($v) => $v > 0)));

@@ -26,9 +26,13 @@ function h(?string $s): string
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 }
 
-$userId    = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
-$canManage = can('inventory.material.manage');
-$canAutoPr = can('procurement.request.create') || $canManage;
+$userId                  = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+$isGlobalWh              = hasGlobalWarehouseAccess($userId);
+$allowedViewWarehouses   = userAllowedWarehouses($userId, 'inventory.material.view');
+$allowedManageWarehouses = userAllowedWarehouses($userId, 'inventory.material.manage');
+$noWarehouseAccess       = !$isGlobalWh && empty($allowedViewWarehouses) && empty($allowedManageWarehouses);
+$canManage               = can('inventory.material.manage');
+$canAutoPr               = can('procurement.request.create');
 
 $activeTab = (string)($_GET['tab'] ?? 'dispose');
 if (!in_array($activeTab, ['dispose', 'autopr', 'loan'], true)) {
@@ -39,10 +43,26 @@ $viewDisposalId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
 $rawWh = $_GET['warehouse_id'] ?? ($_GET['switch_wh'] ?? null);
 if ($rawWh !== null && $rawWh !== '' && $rawWh !== 'all' && ctype_digit((string)$rawWh) && (int)$rawWh > 0) {
-    $selectedWhId = (int)$rawWh;
-    setActiveWarehouse($selectedWhId);
+    $candWhId = (int)$rawWh;
+    if ($isGlobalWh || canOnWarehouse('inventory.material.view|inventory.material.manage', $candWhId, $userId)) {
+        $selectedWhId = $candWhId;
+        setActiveWarehouse($selectedWhId);
+    } else {
+        $selectedWhId = activeWarehouseSelection($userId, false);
+    }
 } else {
     $selectedWhId = activeWarehouseSelection($userId, true);
+}
+if ($noWarehouseAccess) {
+    $selectedWhId = null;
+} elseif (!$isGlobalWh) {
+    if ($selectedWhId === null || $selectedWhId <= 0 || !canOnWarehouse('inventory.material.view|inventory.material.manage', $selectedWhId, $userId)) {
+        $firstWh = !empty($allowedManageWarehouses) ? $allowedManageWarehouses[0] : $allowedViewWarehouses[0];
+        $selectedWhId = (int)$firstWh['id'];
+        setActiveWarehouse($selectedWhId);
+    }
+} elseif ($selectedWhId === 0) {
+    $selectedWhId = null;
 }
 
 $reasonLabels = [
@@ -70,7 +90,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             if ($action === 'create_disposal') {
                 requirePermission('inventory.material.manage');
-                $postWhId = (int)($_POST['warehouse_id'] ?? ($selectedWhId ?: 1));
+                $postWhId = (int)($_POST['warehouse_id'] ?? ($selectedWhId ?: 0));
+                if ($postWhId <= 0 || !canOnWarehouse('inventory.material.manage', $postWhId, $userId)) {
+                    throw new RuntimeException('คุณไม่มีสิทธิ์สร้างใบขอตัดจำหน่ายวัสดุในคลังที่เลือก');
+                }
                 $lotIds   = is_array($_POST['lot_ids'] ?? null) ? $_POST['lot_ids'] : [];
                 $qtys     = is_array($_POST['lot_qty'] ?? null) ? $_POST['lot_qty'] : [];
                 $notes    = is_array($_POST['lot_note'] ?? null) ? $_POST['lot_note'] : [];
@@ -113,6 +136,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $decision = (string)($_POST['decision'] ?? '');
                 $comment  = trim((string)($_POST['comment'] ?? ''));
 
+                $targetDisp = $dispId > 0 ? stockDisposalGet($dispId) : null;
+                if ($targetDisp === null) {
+                    throw new InvalidArgumentException("ไม่พบใบตัดจำหน่ายวัสดุรหัส {$dispId}");
+                }
+                $dispWhId = (int)($targetDisp['warehouse_id'] ?? 0);
+                $creatorId = $targetDisp['created_by'] !== null ? (int)$targetDisp['created_by'] : null;
+                $hasApproverRole = canApprove('inventory.period.close', $creatorId, $userId)
+                    || canApprove('asset.disposal.approve', $creatorId, $userId);
+                if (!$hasApproverRole || (!$isGlobalWh && !canOnWarehouse('inventory.period.close', $dispWhId, $userId))) {
+                    throw new RuntimeException('คุณไม่มีสิทธิ์พิจารณาอนุมัติใบตัดจำหน่ายวัสดุของคลังนี้');
+                }
+
                 decideStockDisposal($dispId, $decision, $comment !== '' ? $comment : null, $userId);
                 $_SESSION['pm_inv_disp_ok'] = ($decision === 'approve')
                     ? 'อนุมัติใบตัดจำหน่ายวัสดุและตัดยอดล็อตผ่านสมุดบัญชีคลัง (dispose) เรียบร้อยแล้ว'
@@ -125,6 +160,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $activeTab = 'autopr';
                 $prWhId    = !empty($_POST['warehouse_id']) ? (int)$_POST['warehouse_id'] : null;
+                if (!$isGlobalWh && ($prWhId === null || !canOnWarehouse('inventory.material.view|inventory.material.manage', $prWhId, $userId))) {
+                    throw new RuntimeException('คุณไม่มีสิทธิ์สร้างรายงานขอซื้อขอจ้างสำหรับคลังวัสดุนี้');
+                }
                 $matIds    = is_array($_POST['material_ids'] ?? null) ? array_map('intval', $_POST['material_ids']) : [];
                 $repairId  = !empty($_POST['repair_id']) ? (int)$_POST['repair_id'] : null;
 
@@ -135,8 +173,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($action === 'create_stock_loan') {
                 requirePermission('inventory.material.manage');
                 $activeTab = 'loan';
+                $loanWhId = (int)($_POST['warehouse_id'] ?? ($selectedWhId ?: 0));
+                if ($loanWhId <= 0 || !canOnWarehouse('inventory.material.manage', $loanWhId, $userId)) {
+                    throw new RuntimeException('คุณไม่มีสิทธิ์บันทึกรายการยืม-คืนเวชภัณฑ์ในคลังที่เลือก');
+                }
                 $loanId = createStockLoan([
-                    'warehouse_id'     => (int)($_POST['warehouse_id'] ?? ($selectedWhId ?: 1)),
+                    'warehouse_id'     => $loanWhId,
                     'direction'        => $_POST['direction'] ?? 'lend_out',
                     'partner_hospital' => $_POST['partner_hospital'] ?? '',
                     'material_id'      => (int)($_POST['material_id'] ?? 0),
@@ -157,6 +199,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 requirePermission('inventory.material.manage');
                 $activeTab = 'loan';
                 $loanId = (int)($_POST['loan_id'] ?? 0);
+                $lStmt = $pdo->prepare("SELECT warehouse_id FROM `stock_loans` WHERE id = ? LIMIT 1");
+                $lStmt->execute([$loanId]);
+                $loanWhId = (int)$lStmt->fetchColumn();
+                if ($loanWhId <= 0 || !canOnWarehouse('inventory.material.manage', $loanWhId, $userId)) {
+                    throw new RuntimeException('คุณไม่มีสิทธิ์ปิดบัญชีคืนเวชภัณฑ์ในคลังนี้');
+                }
                 settleStockLoan($loanId, [
                     'settled_date'  => $_POST['settled_date'] ?? date('Y-m-d'),
                     'lot_no'        => $_POST['lot_no'] ?? null,
@@ -189,9 +237,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // =============================================================================
 // โหลดข้อมูลแสดงผล ก่อน include header.php
 // =============================================================================
-$warehouses      = warehouseList(['active_only' => true]);
-$activeFormWhId  = $selectedWhId ?: defaultWarehouseIdForUser($userId);
+$warehouses      = $allowedManageWarehouses;
+$activeFormWhId  = 0;
+if ($selectedWhId !== null && $selectedWhId > 0 && canOnWarehouse('inventory.material.manage', $selectedWhId, $userId)) {
+    $activeFormWhId = $selectedWhId;
+} elseif (!empty($allowedManageWarehouses)) {
+    $activeFormWhId = (int)$allowedManageWarehouses[0]['id'];
+}
+$canManageActiveWh = !$noWarehouseAccess && $activeFormWhId > 0 && canOnWarehouse('inventory.material.manage', $activeFormWhId, $userId);
 $disposalDetail  = null;
+$forbidden       = false;
 $disposalFiles   = [];
 $canDecideDetail = false;
 $disposableLots  = [];
@@ -208,22 +263,32 @@ try {
         $disposalDetail = stockDisposalGet($viewDisposalId);
         if ($disposalDetail === null) {
             http_response_code(404);
+        } elseif (!canOnWarehouse('inventory.material.view|inventory.material.manage', (int)($disposalDetail['warehouse_id'] ?? 0), $userId)) {
+            http_response_code(403);
+            $forbidden = true;
+            $disposalDetail = null;
         } else {
             $disposalFiles = listAttachments('stock_disposal', $viewDisposalId);
             $creatorId = $disposalDetail['created_by'] !== null ? (int)$disposalDetail['created_by'] : null;
-            $canDecideDetail = ($disposalDetail['status'] === 'pending') && (
-                canApprove('inventory.period.close', $creatorId, $userId)
-                || canApprove('inventory.material.manage', $creatorId, $userId)
-                || canApprove('asset.disposal.approve', $creatorId, $userId)
-            );
+            $dispWhId  = (int)($disposalDetail['warehouse_id'] ?? 0);
+            $canDecideDetail = ($disposalDetail['status'] === 'pending')
+                && (canApprove('inventory.period.close', $creatorId, $userId)
+                    || canApprove('asset.disposal.approve', $creatorId, $userId))
+                && ($isGlobalWh || canOnWarehouse('inventory.period.close', $dispWhId, $userId));
         }
-    } else {
+    } elseif (!$noWarehouseAccess) {
         $withinDays     = isset($_GET['within_days']) ? max(0, min(365, (int)$_GET['within_days'])) : 90;
         $disposableLots = disposableLotsForWarehouse($selectedWhId, $withinDays);
         $disposalsList  = stockDisposalList($selectedWhId ? ['warehouse_id' => $selectedWhId] : []);
         $committees     = committeeList(['status' => 'active']);
         $autoPrItems    = lowStockAutoPrCandidates($selectedWhId);
         $stockLoans     = stockLoanList($selectedWhId ? ['warehouse_id' => $selectedWhId] : []);
+        if (!$isGlobalWh) {
+            $disposableLots = array_values(array_filter($disposableLots, fn($l) => canOnWarehouse('inventory.material.view|inventory.material.manage', (int)($l['warehouse_id'] ?? 0), $userId)));
+            $disposalsList  = array_values(array_filter($disposalsList, fn($d) => canOnWarehouse('inventory.material.view|inventory.material.manage', (int)($d['warehouse_id'] ?? 0), $userId)));
+            $autoPrItems    = array_values(array_filter($autoPrItems, fn($a) => canOnWarehouse('inventory.material.view|inventory.material.manage', (int)($a['warehouse_id'] ?? 0), $userId)));
+            $stockLoans     = array_values(array_filter($stockLoans, fn($s) => canOnWarehouse('inventory.material.view|inventory.material.manage', (int)($s['warehouse_id'] ?? 0), $userId)));
+        }
 
         $matRows = $pdo->query(
             "SELECT m.id, m.code, m.name, u.name_th AS unit_name
@@ -308,7 +373,15 @@ include __DIR__ . '/../../../src/header.php';
         <?php if ($success !== null): echo renderFlash('ok', $success); endif; ?>
         <?php if ($error !== null): echo renderFlash('bad', $error); endif; ?>
 
-        <?php if ($disposalDetail === null): ?>
+        <?php if ($forbidden): ?>
+            <section class="fl-box">
+                <div class="fl-empty">
+                    <i class="fa-solid fa-lock"></i>
+                    <b>ไม่มีสิทธิ์ดูเอกสาร</b>
+                    <p>คุณไม่มีสิทธิ์เข้าถึงใบตัดจำหน่ายวัสดุของคลังวัสดุนี้</p>
+                </div>
+            </section>
+        <?php elseif ($disposalDetail === null): ?>
             <section class="fl-box">
                 <div class="fl-empty">
                     <i class="fa-solid fa-file-circle-question"></i>
@@ -438,9 +511,19 @@ include __DIR__ . '/../../../src/header.php';
             ['label' => 'ตัดจำหน่ายวัสดุ ยืม-คืน CUP และ Auto-PR'],
         ]); ?>
 
+        <?php if ($noWarehouseAccess): ?>
+            <section class="fl-box">
+                <div class="fl-empty">
+                    <i class="fa-solid fa-warehouse"></i>
+                    <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+                    <p>บัญชีของคุณยังไม่ได้รับมอบหมายให้เข้าถึงคลังวัสดุใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+                </div>
+            </section>
+        <?php else: ?>
         <?php if (function_exists('renderWarehouseContextBar')): ?>
             <?php echo renderWarehouseContextBar([
-                'allow_all'       => true,
+                'allow_all'       => $isGlobalWh,
+                'selected_id'     => $selectedWhId,
                 'preserve_params' => ['tab' => $activeTab],
             ]); ?>
         <?php endif; ?>
@@ -480,7 +563,7 @@ include __DIR__ . '/../../../src/header.php';
 
         <?php if ($activeTab === 'dispose'): ?>
             <!-- ===================== TAB 1: ตัดจำหน่ายวัสดุ (จว.) ===================== -->
-            <?php if ($canManage): ?>
+            <?php if ($canManageActiveWh): ?>
             <section class="fl-box">
                 <div class="fl-box-head flex-wrap gap-2">
                     <div>
@@ -725,7 +808,7 @@ include __DIR__ . '/../../../src/header.php';
 
         <?php else: ?>
             <!-- ===================== TAB 3: ยืม-คืนเวชภัณฑ์ระหว่าง รพ. (ยค.) ===================== -->
-            <?php if ($canManage): ?>
+            <?php if ($canManageActiveWh): ?>
             <section class="fl-box">
                 <div class="fl-box-head">
                     <div>
@@ -860,7 +943,7 @@ include __DIR__ . '/../../../src/header.php';
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-right">
-                                    <?php if ($sl['status'] === 'open' && $canManage): ?>
+                                    <?php if ($sl['status'] === 'open' && canOnWarehouse('inventory.material.manage', (int)$sl['warehouse_id'], $userId)): ?>
                                     <button type="button" class="cc-btn cc-btn-primary cc-btn-sm"
                                             onclick="openSettleModal(<?php echo (int)$sl['id']; ?>, '<?php echo h($sl['doc_no']); ?>', '<?php echo h($sl['direction']); ?>', <?php echo (int)$sl['warehouse_id']; ?>, <?php echo (int)$sl['material_id']; ?>)">
                                         <i class="fa-solid fa-rotate-left"></i> บันทึกคืนของ
@@ -911,6 +994,7 @@ include __DIR__ . '/../../../src/header.php';
                     </form>
                 </div>
             </dialog>
+        <?php endif; ?>
         <?php endif; ?>
     <?php endif; ?>
 </div>

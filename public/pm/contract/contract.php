@@ -3,7 +3,8 @@
 $pageTitle = 'สัญญาและงวดงาน';
 require __DIR__ . '/../../../src/init.php';
 
-requirePermission('contract.contract.manage');
+requirePermission('contract.contract.view|contract.contract.manage');
+$canManageContracts = can('contract.contract.manage');
 
 require_once __DIR__ . '/../../../src/modules/contract/contracts.php';
 require_once __DIR__ . '/../../../src/modules/procurement/vendors.php';
@@ -65,6 +66,7 @@ $error = null;
 $postedMilestones = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requirePermission('contract.contract.manage');
     $action = (string)($_POST['action'] ?? '');
 
     if (!verifyCsrfToken()) {
@@ -287,10 +289,14 @@ include __DIR__ . '/../../../src/header.php';
             <p class="text-sm fl-t-sub mt-0.5 pm-th">บันทึกข้อตกลงสัญญาพร้อมงวดงานทั้งหมดในครั้งเดียว — จำนวนงวดคงที่ตามข้อตกลง แก้ไขเพิ่มงวดภายหลังไม่ได้</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <?php if ($docNoPreview !== null): ?>
+            <?php if ($canManageContracts && $docNoPreview !== null): ?>
             <span class="fl-status fl-tone-brand">
                 <i class="fa-solid fa-hashtag"></i>
                 <span>เลขที่ตัวอย่าง: <span class="pm-num"><?php echo h($docNoPreview); ?></span></span>
+            </span>
+            <?php elseif (!$canManageContracts): ?>
+            <span class="fl-status fl-tone-neutral">
+                <i class="fa-solid fa-eye"></i> โหมดดูอย่างเดียว
             </span>
             <?php endif; ?>
             <a href="<?php echo h(publicUrl('pm/index')); ?>" class="cc-btn cc-btn-ghost">
@@ -342,6 +348,7 @@ include __DIR__ . '/../../../src/header.php';
         </div>
     </section>
 
+    <?php if ($canManageContracts): ?>
     <!-- ============= ฟอร์มสร้างสัญญาใหม่ ============= -->
     <details id="ctFormDetails" class="fl-box" <?php echo $error !== null ? 'open' : ''; ?>>
         <summary class="fl-box-head pm-details-summary">
@@ -463,6 +470,7 @@ include __DIR__ . '/../../../src/header.php';
             </div>
         </form>
     </details>
+    <?php endif; ?>
 
     <!-- ============= ตารางรายการสัญญา ============= -->
     <section class="fl-box">
@@ -773,7 +781,7 @@ if (ctForm) {
                             </span>
                         </td>
                         <td class="text-right whitespace-nowrap">
-                            <?php if ($ms['status'] === 'pending' && $contract['status'] === 'active'): ?>
+                            <?php if ($canManageContracts && $ms['status'] === 'pending' && $contract['status'] === 'active'): ?>
                             <form method="POST" action="<?php echo h(publicUrl('pm/contract/contract')); ?>" class="ct-deliver-form flex items-center justify-end gap-2" data-milestone-no="<?php echo (int)$ms['milestone_no']; ?>">
                                 <?php echo csrfField(); ?>
                                 <input type="hidden" name="action" value="deliver">
@@ -793,7 +801,7 @@ if (ctForm) {
         </div>
     </section>
 
-    <?php if ($contract['status'] === 'active'):
+    <?php if ($canManageContracts && $contract['status'] === 'active'):
         $allDelivered = !empty($contract['milestones']);
         foreach ($contract['milestones'] as $ms) {
             if ($ms['status'] !== 'delivered') { $allDelivered = false; break; }

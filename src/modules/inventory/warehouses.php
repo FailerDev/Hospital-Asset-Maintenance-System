@@ -491,53 +491,59 @@ function userWarehouseRevoke(int $userId, int $warehouseId, ?int $actorId = null
 }
 
 /**
- * หาคลังหลักเริ่มต้นของผู้ใช้:
- * 1. คลังที่ตั้ง is_default = 1 ใน user_warehouses
- * 2. คลังใหญ่ที่ตรงกับ department_id ของผู้ใช้ (เช่น ห้องยา -> คลังยา, LAB -> คลัง Lab, ทันตกรรม -> คลังทันตกรรม, IT -> คลังคอมฯ)
+ * หาคลังหลักเริ่มต้นของผู้ใช้ตามสิทธิ์ Strict Whitelist:
+ * 1. คลังที่ตั้ง is_default = 1 ใน user_warehouses (และยังเปิดใช้งาน + มีสิทธิ์)
+ * 2. คลังที่ตรงกับ department_id ของผู้ใช้ (เฉพาะที่อยู่ในรายการที่ผู้ใช้มีสิทธิ์)
  * 3. คลังแรกที่ผู้ใช้มีสิทธิ์
- * 4. คลังพัสดุกลาง (id = 1)
+ * 4. คืน 0 เมื่อผู้ใช้ไม่มีคลังที่ได้รับอนุญาตเลย
  */
 function defaultWarehouseIdForUser(?int $userId = null): int
 {
     global $pdo;
 
     $userId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0);
-    if ($userId > 0) {
-        $grants = userWarehouseGrants($userId);
-        foreach ($grants as $wid => $g) {
-            if ((int)($g['is_default'] ?? 0) === 1) {
-                return (int)$wid;
-            }
-        }
+    if ($userId <= 0) {
+        return 0;
+    }
 
-        try {
-            $uStmt = $pdo->prepare("SELECT department_id FROM `users` WHERE id = ?");
-            $uStmt->execute([$userId]);
-            $deptId = $uStmt->fetchColumn();
-            if ($deptId !== false && $deptId !== null) {
-                $wStmt = $pdo->prepare(
-                    "SELECT id FROM `warehouses`
-                     WHERE department_id = ? AND is_active = 1
-                     ORDER BY FIELD(warehouse_kind, 'main','sub','pcu'), sort_order ASC, id ASC
-                     LIMIT 1"
-                );
-                $wStmt->execute([(int)$deptId]);
-                $matchedWh = $wStmt->fetchColumn();
-                if ($matchedWh !== false && (empty($grants) || isset($grants[(int)$matchedWh]))) {
-                    return (int)$matchedWh;
-                }
-            }
-        } catch (Throwable $e) {
-            // fallback ด้านล่าง
-        }
+    $allowed = userAllowedWarehouses($userId, 'inventory.material.view');
+    if (empty($allowed)) {
+        return 0;
+    }
+    $allowedIds = array_map(fn($w) => (int)$w['id'], $allowed);
+    $allowedSet = array_flip($allowedIds);
 
-        if (!empty($grants)) {
-            $firstKey = array_key_first($grants);
-            return (int)$firstKey;
+    $grants = userWarehouseGrants($userId);
+    foreach ($grants as $wid => $g) {
+        $widInt = (int)$wid;
+        if ((int)($g['is_default'] ?? 0) === 1 && isset($allowedSet[$widInt])) {
+            return $widInt;
         }
     }
 
-    return 1;
+    try {
+        $uStmt = $pdo->prepare("SELECT department_id FROM `users` WHERE id = ?");
+        $uStmt->execute([$userId]);
+        $deptId = $uStmt->fetchColumn();
+        if ($deptId !== false && $deptId !== null) {
+            $wStmt = $pdo->prepare(
+                "SELECT id FROM `warehouses`
+                 WHERE department_id = ? AND is_active = 1
+                 ORDER BY FIELD(warehouse_kind, 'main','sub','pcu'), sort_order ASC, id ASC"
+            );
+            $wStmt->execute([(int)$deptId]);
+            foreach ($wStmt->fetchAll(PDO::FETCH_COLUMN) as $matchedWh) {
+                $matchedId = (int)$matchedWh;
+                if (isset($allowedSet[$matchedId])) {
+                    return $matchedId;
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        // fallback ด้านล่าง
+    }
+
+    return $allowedIds[0];
 }
 
 /**
@@ -559,18 +565,29 @@ function setActiveWarehouse(?int $warehouseId): bool
 }
 
 /**
- * อ่านค่าคลังที่เลือกจาก query string (?wh= หรือ ?warehouse_id=) แล้วซิงก์เข้า session อัตโนมัติ
- * คืน ?int (null = ภาพรวมทุกคลัง, >0 = เฉพาะคลังนั้น)
+ * อ่านค่าคลังที่เลือกจาก query string (?switch_wh=, ?wh= หรือ ?warehouse_id=) แล้วซิงก์เข้า session อัตโนมัติ
+ * ปฏิเสธคลังที่ผู้ใช้ไม่มีสิทธิ์ และอนุญาตโหมดภาพรวมทุกคลัง (null) เฉพาะผู้ที่มีสิทธิ์ global หรือมีสิทธิ์มากกว่า 1 คลังเท่านั้น
+ * คืน ?int (null = ภาพรวมทุกคลัง, >0 = เฉพาะคลังนั้น, 0 = ไม่มีสิทธิ์เข้าคลังใดเลย)
  */
 function activeWarehouseSelection(?int $userId = null, bool $syncFromGet = true): ?int
 {
+    $allowed    = userAllowedWarehouses($userId, 'inventory.material.view');
+    $allowedIds = array_map(fn($w) => (int)$w['id'], $allowed);
+    $canAll     = hasGlobalWarehouseAccess($userId) || count($allowedIds) > 1;
+
     if ($syncFromGet) {
-        $raw = $_GET['wh'] ?? ($_GET['warehouse_id'] ?? null);
+        $raw = $_GET['switch_wh'] ?? ($_GET['wh'] ?? ($_GET['warehouse_id'] ?? null));
         if ($raw !== null && $raw !== '') {
-            if ($raw === 'all' || (string)$raw === '0') {
-                setActiveWarehouse(0);
-            } elseif (ctype_digit((string)$raw) && (int)$raw > 0) {
-                setActiveWarehouse((int)$raw);
+            $rawStr = (string)$raw;
+            if ($rawStr === 'all' || $rawStr === '0') {
+                if ($canAll) {
+                    setActiveWarehouse(0);
+                }
+            } elseif (ctype_digit($rawStr) && (int)$rawStr > 0) {
+                $reqId = (int)$rawStr;
+                if (in_array($reqId, $allowedIds, true)) {
+                    setActiveWarehouse($reqId);
+                }
             }
         }
     }
@@ -578,9 +595,10 @@ function activeWarehouseSelection(?int $userId = null, bool $syncFromGet = true)
     if (isset($_SESSION['active_warehouse_id'])) {
         $v = (int)$_SESSION['active_warehouse_id'];
         if ($v === 0) {
-            return null;
-        }
-        if ($v > 0 && warehouseGet($v) !== null) {
+            if ($canAll) {
+                return null;
+            }
+        } elseif ($v > 0 && in_array($v, $allowedIds, true)) {
             return $v;
         }
     }
@@ -588,6 +606,9 @@ function activeWarehouseSelection(?int $userId = null, bool $syncFromGet = true)
     // สำหรับ admin / supply_head ค่าเริ่มต้นบน Hub คือดูภาพรวมทุกคลัง (null) ส่วนเจ้าหน้าที่คลังเฉพาะทางเข้าคลังหลักของตนทันที
     if (hasGlobalWarehouseAccess($userId)) {
         return null;
+    }
+    if (empty($allowedIds)) {
+        return 0;
     }
     return defaultWarehouseIdForUser($userId);
 }

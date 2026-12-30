@@ -40,11 +40,26 @@ $requisition = ($id > 0) ? requisitionGet($id) : null;
 $forbidden = false;
 if ($requisition === null) {
     http_response_code(404);
-} elseif (!canViewRequisition($requisition, $userId)) {
-    http_response_code(403);
-    $forbidden = true;
-    error_log("requisition_view.php: user_id={$userId} ไม่มีสิทธิ์ดูใบเบิก id={$id}");
-    $requisition = null;
+} else {
+    $reqWhId = (int)($requisition['warehouse_id'] ?? 0);
+    $isOwner = ($userId !== null && $userId > 0 && (int)($requisition['created_by'] ?? 0) === $userId);
+    $isDeptHeadAllowed = false;
+    if (!$isOwner && $requisition['department_id'] !== null) {
+        foreach (['inventory.requisition.approve', 'inventory.requisition.issue', 'inventory.material.view'] as $deptPerm) {
+            [$sSql, $sParams] = scopeFilter($deptPerm, 'department_id', 'created_by', $userId);
+            if ($sSql === 'department_id = ?' && (int)$requisition['department_id'] === (int)$sParams[0]) {
+                $isDeptHeadAllowed = true;
+                break;
+            }
+        }
+    }
+    $isWhAllowed = $reqWhId > 0 && canOnWarehouse('inventory.material.view|inventory.requisition.issue|inventory.requisition.approve', $reqWhId, $userId);
+    if (!$isOwner && !$isDeptHeadAllowed && !$isWhAllowed) {
+        http_response_code(403);
+        $forbidden = true;
+        error_log("requisition_view.php: user_id={$userId} ไม่มีสิทธิ์ดูใบเบิก id={$id}");
+        $requisition = null;
+    }
 }
 
 $departmentName = null;
@@ -86,13 +101,16 @@ $canDecide = false;
 $canIssue  = false;
 $canReturn = false;
 if ($requisition !== null) {
+    $reqWhIdForBtn = (int)($requisition['warehouse_id'] ?? 0);
     $canDecide = ($requisition['status'] === 'pending')
-        && canDecideRequisition($requisition, $userId);
+        && canDecideRequisition($requisition, $userId)
+        && (permissionScope('inventory.requisition.approve', $userId) === 'department'
+            || canOnWarehouse('inventory.requisition.approve', $reqWhIdForBtn, $userId));
     $canIssue = in_array($requisition['status'], ['approved', 'partially_issued'], true)
         && canIssueRequisition($requisition, $userId);
     $canReturn = in_array($requisition['status'], ['issued', 'partially_issued'], true)
         && !empty($allIssues)
-        && can('inventory.receipt.create', $userId);
+        && canOnWarehouse('inventory.receipt.create', $reqWhIdForBtn, $userId);
 }
 
 if (can('inventory.requisition.create', $userId)) {

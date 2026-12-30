@@ -55,7 +55,25 @@ $isOtherYear      = ($currentFyId > 0 && $viewingFyId !== $currentFyId);
 $viewingYearLabel = $viewingFy !== null ? (string)$viewingFy['year_be'] : ($currentFy !== null ? (string)$currentFy['year_be'] : '-');
 
 // ---------------------------------------------------------------------------
-// ข้อมูลความพร้อมระบบและตัวเลขจริงทุกสายงานพัสดุ (อ่านจากฐานข้อมูลจริง 100%)
+// สิทธิ์ระดับสายงานสำหรับกรอง SQL และ Bento Cards (ป้องกันรั่วไหล KPI ข้ามสิทธิ์)
+// ---------------------------------------------------------------------------
+$canExecDash   = can('report.dashboard.view') || can('report.cost.view');
+$canPlanView   = can('procurement.plan.view') || can('procurement.plan.approve') || $canExecDash;
+$canPrMetrics  = can('procurement.plan.view') || can('procurement.request.approve') || $canExecDash
+                 || permissionScope('procurement.request.create') === 'all';
+$canPrView     = can('procurement.request.create') || can('procurement.request.approve') || $canPlanView;
+$canTorView    = can('document.generate') || $canPlanView;
+$canConView    = can('contract.contract.view|contract.contract.manage') || $canExecDash;
+$canConManage  = can('contract.contract.manage');
+$canInspView   = can('contract.inspection.perform') || $canConView;
+$canInvView    = can('inventory.material.view') || $canExecDash;
+$canAssetView  = can('asset.asset.view') || $canExecDash;
+$canAuditView  = can('report.audit.view') || can('report.audit.manage') || $canExecDash;
+$canSysManage  = can('system.settings.manage');
+$canDocTpl     = can('document.template.manage');
+
+// ---------------------------------------------------------------------------
+// ข้อมูลความพร้อมระบบและตัวเลขจริงทุกสายงานพัสดุ (อ่านเฉพาะสายงานที่มีสิทธิ์)
 // ---------------------------------------------------------------------------
 $docTypeCount     = 0;
 $templateCount    = 0;
@@ -90,193 +108,215 @@ $astStats  = [
 $audStats  = ['total' => 0, 'checked' => 0, 'passed' => 0, 'failed' => 0];
 
 try {
-    $docTypeCount     = (int)$pdo->query("SELECT COUNT(*) FROM doc_types")->fetchColumn();
-    $templateCount    = (int)$pdo->query("SELECT COUNT(*) FROM doc_templates WHERE is_active = 1")->fetchColumn();
-    $materialCatCount = (int)$pdo->query("SELECT COUNT(*) FROM material_categories")->fetchColumn();
-    $unitCount        = (int)$pdo->query("SELECT COUNT(*) FROM units")->fetchColumn();
-    $fundingCount     = (int)$pdo->query("SELECT COUNT(*) FROM funding_sources")->fetchColumn();
-    $emptySignatories = (int)$pdo->query(
-        "SELECT COUNT(*) FROM org_signatories WHERE fullname IS NULL OR fullname = ''"
-    )->fetchColumn();
+    if ($canSysManage || $canDocTpl) {
+        $docTypeCount  = (int)$pdo->query("SELECT COUNT(*) FROM doc_types")->fetchColumn();
+        $templateCount = (int)$pdo->query("SELECT COUNT(*) FROM doc_templates WHERE is_active = 1")->fetchColumn();
+    }
+    if ($canSysManage || $canInvView) {
+        $materialCatCount = (int)$pdo->query("SELECT COUNT(*) FROM material_categories")->fetchColumn();
+        $unitCount        = (int)$pdo->query("SELECT COUNT(*) FROM units")->fetchColumn();
+        $fundingCount     = (int)$pdo->query("SELECT COUNT(*) FROM funding_sources")->fetchColumn();
+    }
+    if ($canSysManage) {
+        $emptySignatories = (int)$pdo->query(
+            "SELECT COUNT(*) FROM org_signatories WHERE fullname IS NULL OR fullname = ''"
+        )->fetchColumn();
+    }
 
     $fyParam = $viewingFyId > 0 ? [$viewingFyId] : [];
     $fySql   = $viewingFyId > 0 ? 'WHERE fiscal_year_id = ?' : '';
 
     // 1. แผนจัดซื้อจัดจ้างประจำปี
-    $st = $pdo->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
-                SUM(CASE WHEN status = 'pending'  THEN 1 ELSE 0 END) AS pending,
-                COALESCE(SUM(budget_amount), 0) AS budget
-         FROM procurement_plans {$fySql}"
-    );
-    $st->execute($fyParam);
-    if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
-        $planStats = [
-            'total'    => (int)$r['total'],
-            'approved' => (int)$r['approved'],
-            'pending'  => (int)$r['pending'],
-            'budget'   => (float)$r['budget'],
-        ];
+    if ($canPlanView) {
+        $st = $pdo->prepare(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
+                    SUM(CASE WHEN status = 'pending'  THEN 1 ELSE 0 END) AS pending,
+                    COALESCE(SUM(budget_amount), 0) AS budget
+             FROM procurement_plans {$fySql}"
+        );
+        $st->execute($fyParam);
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+            $planStats = [
+                'total'    => (int)$r['total'],
+                'approved' => (int)$r['approved'],
+                'pending'  => (int)$r['pending'],
+                'budget'   => (float)$r['budget'],
+            ];
+        }
     }
 
     // 2. รายงานขอซื้อขอจ้าง (PR)
-    $st = $pdo->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
-                SUM(CASE WHEN status = 'pending'  THEN 1 ELSE 0 END) AS pending,
-                COALESCE(SUM(total_amount), 0) AS amount
-         FROM procurement_requests {$fySql}"
-    );
-    $st->execute($fyParam);
-    if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
-        $prStats = [
-            'total'    => (int)$r['total'],
-            'approved' => (int)$r['approved'],
-            'pending'  => (int)$r['pending'],
-            'amount'   => (float)$r['amount'],
-        ];
+    if ($canPrMetrics) {
+        $st = $pdo->prepare(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
+                    SUM(CASE WHEN status = 'pending'  THEN 1 ELSE 0 END) AS pending,
+                    COALESCE(SUM(total_amount), 0) AS amount
+             FROM procurement_requests {$fySql}"
+        );
+        $st->execute($fyParam);
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+            $prStats = [
+                'total'    => (int)$r['total'],
+                'approved' => (int)$r['approved'],
+                'pending'  => (int)$r['pending'],
+                'amount'   => (float)$r['amount'],
+            ];
+        }
     }
 
     // 3. ขอบเขตของงาน (TOR)
-    $st = $pdo->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'finalized' THEN 1 ELSE 0 END) AS finalized,
-                SUM(CASE WHEN status = 'draft'     THEN 1 ELSE 0 END) AS draft
-         FROM tor_documents {$fySql}"
-    );
-    $st->execute($fyParam);
-    if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
-        $torStats = [
-            'total'     => (int)$r['total'],
-            'finalized' => (int)$r['finalized'],
-            'draft'     => (int)$r['draft'],
-        ];
+    if ($canTorView) {
+        $st = $pdo->prepare(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'finalized' THEN 1 ELSE 0 END) AS finalized,
+                    SUM(CASE WHEN status = 'draft'     THEN 1 ELSE 0 END) AS draft
+             FROM tor_documents {$fySql}"
+        );
+        $st->execute($fyParam);
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+            $torStats = [
+                'total'     => (int)$r['total'],
+                'finalized' => (int)$r['finalized'],
+                'draft'     => (int)$r['draft'],
+            ];
+        }
     }
 
     // 4. สัญญาและหลักประกัน
-    $st = $pdo->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'active'    THEN 1 ELSE 0 END) AS active_cnt,
-                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_cnt,
-                COALESCE(SUM(amount), 0) AS amount
-         FROM contracts {$fySql}"
-    );
-    $st->execute($fyParam);
-    $heldGuar = (int)$pdo->query("SELECT COUNT(*) FROM contract_guarantees WHERE status = 'held'")->fetchColumn();
-    if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
-        $conStats = [
-            'total'           => (int)$r['total'],
-            'active'          => (int)$r['active_cnt'],
-            'completed'       => (int)$r['completed_cnt'],
-            'amount'          => (float)$r['amount'],
-            'held_guarantees' => $heldGuar,
-        ];
+    if ($canConView) {
+        $st = $pdo->prepare(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'active'    THEN 1 ELSE 0 END) AS active_cnt,
+                    SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_cnt,
+                    COALESCE(SUM(amount), 0) AS amount
+             FROM contracts {$fySql}"
+        );
+        $st->execute($fyParam);
+        $heldGuar = (int)$pdo->query("SELECT COUNT(*) FROM contract_guarantees WHERE status = 'held'")->fetchColumn();
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+            $conStats = [
+                'total'           => (int)$r['total'],
+                'active'          => (int)$r['active_cnt'],
+                'completed'       => (int)$r['completed_cnt'],
+                'amount'          => (float)$r['amount'],
+                'held_guarantees' => $heldGuar,
+            ];
+        }
     }
 
     // 5. ตรวจรับพัสดุและตั้งเบิก
-    $st = $pdo->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'finalized' THEN 1 ELSE 0 END) AS finalized,
-                SUM(CASE WHEN status = 'draft'     THEN 1 ELSE 0 END) AS draft
-         FROM inspections {$fySql}"
-    );
-    $st->execute($fyParam);
-    $rInsp = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+    if ($canInspView) {
+        $st = $pdo->prepare(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'finalized' THEN 1 ELSE 0 END) AS finalized,
+                    SUM(CASE WHEN status = 'draft'     THEN 1 ELSE 0 END) AS draft
+             FROM inspections {$fySql}"
+        );
+        $st->execute($fyParam);
+        $rInsp = $st->fetch(PDO::FETCH_ASSOC) ?: [];
 
-    $disbSql = $viewingFyId > 0
-        ? "SELECT COUNT(*) AS cnt, COALESCE(SUM(d.net_amount), 0) AS net
-           FROM disbursements d INNER JOIN contracts c ON c.id = d.contract_id
-           WHERE c.fiscal_year_id = ?"
-        : "SELECT COUNT(*) AS cnt, COALESCE(SUM(net_amount), 0) AS net FROM disbursements";
-    $stDisb = $pdo->prepare($disbSql);
-    $stDisb->execute($fyParam);
-    $rDisb = $stDisb->fetch(PDO::FETCH_ASSOC) ?: [];
+        $disbSql = $viewingFyId > 0
+            ? "SELECT COUNT(*) AS cnt, COALESCE(SUM(d.net_amount), 0) AS net
+               FROM disbursements d INNER JOIN contracts c ON c.id = d.contract_id
+               WHERE c.fiscal_year_id = ?"
+            : "SELECT COUNT(*) AS cnt, COALESCE(SUM(net_amount), 0) AS net FROM disbursements";
+        $stDisb = $pdo->prepare($disbSql);
+        $stDisb->execute($fyParam);
+        $rDisb = $stDisb->fetch(PDO::FETCH_ASSOC) ?: [];
 
-    $inspStats = [
-        'total'      => (int)($rInsp['total'] ?? 0),
-        'finalized'  => (int)($rInsp['finalized'] ?? 0),
-        'draft'      => (int)($rInsp['draft'] ?? 0),
-        'disb_count' => (int)($rDisb['cnt'] ?? 0),
-        'disb_net'   => (float)($rDisb['net'] ?? 0),
-    ];
+        $inspStats = [
+            'total'      => (int)($rInsp['total'] ?? 0),
+            'finalized'  => (int)($rInsp['finalized'] ?? 0),
+            'draft'      => (int)($rInsp['draft'] ?? 0),
+            'disb_count' => (int)($rDisb['cnt'] ?? 0),
+            'disb_net'   => (float)($rDisb['net'] ?? 0),
+        ];
+    }
 
     // 6. คลังวัสดุหลายคลังและใบเบิก
-    $whCnt  = (int)$pdo->query("SELECT COUNT(*) FROM warehouses WHERE is_active = 1")->fetchColumn();
-    $matRow = $pdo->query(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN is_low_stock = 1 THEN 1 ELSE 0 END) AS low_cnt
-         FROM materials WHERE deleted_at IS NULL AND is_active = 1"
-    )->fetch(PDO::FETCH_ASSOC) ?: [];
-    $stkVal = (float)$pdo->query(
-        "SELECT COALESCE(SUM(ml.qty_remaining * ml.unit_cost), 0)
-         FROM material_lots ml
-         INNER JOIN materials m ON m.id = ml.material_id
-         WHERE m.deleted_at IS NULL AND ml.qty_remaining > 0"
-    )->fetchColumn();
+    if ($canInvView) {
+        $whCnt  = (int)$pdo->query("SELECT COUNT(*) FROM warehouses WHERE is_active = 1")->fetchColumn();
+        $matRow = $pdo->query(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN is_low_stock = 1 THEN 1 ELSE 0 END) AS low_cnt
+             FROM materials WHERE deleted_at IS NULL AND is_active = 1"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+        $stkVal = (float)$pdo->query(
+            "SELECT COALESCE(SUM(ml.qty_remaining * ml.unit_cost), 0)
+             FROM material_lots ml
+             INNER JOIN materials m ON m.id = ml.material_id
+             WHERE m.deleted_at IS NULL AND ml.qty_remaining > 0"
+        )->fetchColumn();
 
-    $stReq = $pdo->prepare(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status IN ('pending', 'approved', 'partially_issued') THEN 1 ELSE 0 END) AS open_cnt,
-                SUM(CASE WHEN status = 'issued' THEN 1 ELSE 0 END) AS issued_cnt
-         FROM requisitions {$fySql}"
-    );
-    $stReq->execute($fyParam);
-    $rReq = $stReq->fetch(PDO::FETCH_ASSOC) ?: [];
-    $dispPend = (int)$pdo->query("SELECT COUNT(*) FROM stock_disposals WHERE status = 'pending'")->fetchColumn();
+        $stReq = $pdo->prepare(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status IN ('pending', 'approved', 'partially_issued') THEN 1 ELSE 0 END) AS open_cnt,
+                    SUM(CASE WHEN status = 'issued' THEN 1 ELSE 0 END) AS issued_cnt
+             FROM requisitions {$fySql}"
+        );
+        $stReq->execute($fyParam);
+        $rReq = $stReq->fetch(PDO::FETCH_ASSOC) ?: [];
+        $dispPend = (int)$pdo->query("SELECT COUNT(*) FROM stock_disposals WHERE status = 'pending'")->fetchColumn();
 
-    $invStats = [
-        'warehouses'   => $whCnt,
-        'materials'    => (int)($matRow['total'] ?? 0),
-        'low_stock'    => (int)($matRow['low_cnt'] ?? 0),
-        'stock_value'  => $stkVal,
-        'req_total'    => (int)($rReq['total'] ?? 0),
-        'req_pending'  => (int)($rReq['open_cnt'] ?? 0),
-        'req_issued'   => (int)($rReq['issued_cnt'] ?? 0),
-        'disp_pending' => $dispPend,
-    ];
+        $invStats = [
+            'warehouses'   => $whCnt,
+            'materials'    => (int)($matRow['total'] ?? 0),
+            'low_stock'    => (int)($matRow['low_cnt'] ?? 0),
+            'stock_value'  => $stkVal,
+            'req_total'    => (int)($rReq['total'] ?? 0),
+            'req_pending'  => (int)($rReq['open_cnt'] ?? 0),
+            'req_issued'   => (int)($rReq['issued_cnt'] ?? 0),
+            'disp_pending' => $dispPend,
+        ];
+    }
 
     // 7. ทะเบียนครุภัณฑ์โรงพยาบาล
-    $aRow = $pdo->query(
-        "SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'ใช้งานได้' THEN 1 ELSE 0 END) AS working,
-                SUM(CASE WHEN status IN ('ส่งซ่อม', 'ชำรุด') THEN 1 ELSE 0 END) AS issues,
-                COALESCE(SUM(CASE WHEN status != 'จำหน่าย' THEN COALESCE(price, 0) ELSE 0 END), 0) AS cap_val
-         FROM assets WHERE deleted_at IS NULL"
-    )->fetch(PDO::FETCH_ASSOC) ?: [];
-    $pendTrn  = (int)$pdo->query("SELECT COUNT(*) FROM asset_transfers WHERE status = 'pending'")->fetchColumn();
-    $pendDisp = (int)$pdo->query("SELECT COUNT(*) FROM asset_disposals WHERE status = 'pending'")->fetchColumn();
-    $actLoan  = (int)$pdo->query("SELECT COUNT(*) FROM asset_loans WHERE status = 'active'")->fetchColumn();
+    if ($canAssetView) {
+        $aRow = $pdo->query(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN status = 'ใช้งานได้' THEN 1 ELSE 0 END) AS working,
+                    SUM(CASE WHEN status IN ('ส่งซ่อม', 'ชำรุด') THEN 1 ELSE 0 END) AS issues,
+                    COALESCE(SUM(CASE WHEN status != 'จำหน่าย' THEN COALESCE(price, 0) ELSE 0 END), 0) AS cap_val
+             FROM assets WHERE deleted_at IS NULL"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+        $pendTrn  = (int)$pdo->query("SELECT COUNT(*) FROM asset_transfers WHERE status = 'pending'")->fetchColumn();
+        $pendDisp = (int)$pdo->query("SELECT COUNT(*) FROM asset_disposals WHERE status = 'pending'")->fetchColumn();
+        $actLoan  = (int)$pdo->query("SELECT COUNT(*) FROM asset_loans WHERE status = 'active'")->fetchColumn();
 
-    $astStats = [
-        'total'         => (int)($aRow['total'] ?? 0),
-        'working'       => (int)($aRow['working'] ?? 0),
-        'issues'        => (int)($aRow['issues'] ?? 0),
-        'capital_value' => (float)($aRow['cap_val'] ?? 0),
-        'pending_docs'  => $pendTrn + $pendDisp,
-        'active_loans'  => $actLoan,
-    ];
+        $astStats = [
+            'total'         => (int)($aRow['total'] ?? 0),
+            'working'       => (int)($aRow['working'] ?? 0),
+            'issues'        => (int)($aRow['issues'] ?? 0),
+            'capital_value' => (float)($aRow['cap_val'] ?? 0),
+            'pending_docs'  => $pendTrn + $pendDisp,
+            'active_loans'  => $actLoan,
+        ];
+    }
 
     // 8. ชุดตรวจ สตง. และ ว.804
-    $audTot = (int)$pdo->query("SELECT COUNT(*) FROM audit_checklist WHERE is_active = 1")->fetchColumn();
-    if ($viewingFyId > 0) {
-        $stAud = $pdo->prepare(
-            "SELECT COUNT(*) AS checked,
-                    SUM(CASE WHEN result IN ('ผ่าน', 'ไม่เกี่ยวข้อง') THEN 1 ELSE 0 END) AS passed,
-                    SUM(CASE WHEN result = 'ไม่ผ่าน' THEN 1 ELSE 0 END) AS failed
-             FROM audit_checklist_results WHERE fiscal_year_id = ?"
-        );
-        $stAud->execute([$viewingFyId]);
-        $rAud = $stAud->fetch(PDO::FETCH_ASSOC) ?: [];
-    } else {
-        $rAud = [];
+    if ($canAuditView) {
+        $audTot = (int)$pdo->query("SELECT COUNT(*) FROM audit_checklist WHERE is_active = 1")->fetchColumn();
+        if ($viewingFyId > 0) {
+            $stAud = $pdo->prepare(
+                "SELECT COUNT(*) AS checked,
+                        SUM(CASE WHEN result IN ('ผ่าน', 'ไม่เกี่ยวข้อง') THEN 1 ELSE 0 END) AS passed,
+                        SUM(CASE WHEN result = 'ไม่ผ่าน' THEN 1 ELSE 0 END) AS failed
+                 FROM audit_checklist_results WHERE fiscal_year_id = ?"
+            );
+            $stAud->execute([$viewingFyId]);
+            $rAud = $stAud->fetch(PDO::FETCH_ASSOC) ?: [];
+        } else {
+            $rAud = [];
+        }
+        $audStats = [
+            'total'   => $audTot,
+            'checked' => (int)($rAud['checked'] ?? 0),
+            'passed'  => (int)($rAud['passed'] ?? 0),
+            'failed'  => (int)($rAud['failed'] ?? 0),
+        ];
     }
-    $audStats = [
-        'total'   => $audTot,
-        'checked' => (int)($rAud['checked'] ?? 0),
-        'passed'  => (int)($rAud['passed'] ?? 0),
-        'failed'  => (int)($rAud['failed'] ?? 0),
-    ];
 } catch (Throwable $e) {
     error_log('PM index metrics load error: ' . $e->getMessage());
 }
@@ -311,19 +351,8 @@ $moduleLabels = [
     'settings'    => 'ตั้งค่าระบบพัสดุ',
 ];
 
-// สิทธิ์สำหรับลิงก์ด่วนในการ์ด Bento
-$canPlanView   = can('procurement.plan.view') || can('procurement.plan.approve');
-$canPrView     = can('procurement.request.create') || can('procurement.request.approve') || $canPlanView;
-$canTorView    = can('document.generate');
-$canConManage  = can('contract.contract.manage');
-$canInspView   = can('core.index.view');
-$canInvView    = can('inventory.material.view');
-$canAssetView  = can('asset.asset.view');
-$canAuditView  = can('report.audit.view') || can('report.audit.manage');
-$canSysManage  = can('system.settings.manage');
-
 // ---------------------------------------------------------------------------
-// ชุดข้อมูล 8 สายงานหลักสำหรับตาราง Interactive ด้านซ้าย + กราฟแท่งด้านขวา
+// ชุดข้อมูลสายงานหลักสำหรับตาราง Interactive ด้านซ้าย + กราฟแท่งด้านขวา (เฉพาะสายงานที่มีสิทธิ์)
 // ---------------------------------------------------------------------------
 $calcPct = static function (int $done, int $total, int $emptyFallback = 100): int {
     if ($total <= 0) {
@@ -332,8 +361,9 @@ $calcPct = static function (int $done, int $total, int $emptyFallback = 100): in
     return (int)max(0, min(100, round(($done * 100) / $total)));
 };
 
-$pmDomains = [
-    [
+$pmDomains = [];
+if ($canPlanView) {
+    $pmDomains[] = [
         'slug'        => 'plan',
         'group'       => 'procurement',
         'label'       => 'แผนจัดซื้อจัดจ้าง (ผจ.)',
@@ -347,9 +377,11 @@ $pmDomains = [
             ? ('รออนุมัติ ' . number_format($planStats['pending']))
             : ($planStats['total'] > 0 ? ('อนุมัติ ' . number_format($planStats['approved'])) : 'พร้อมสร้างแผน'),
         'badge_soft'  => $planStats['total'] > 0 && $planStats['pending'] === 0,
-        'url'         => $canPlanView ? publicUrl('pm/procurement/plan') : null,
-    ],
-    [
+        'url'         => publicUrl('pm/procurement/plan'),
+    ];
+}
+if ($canPrMetrics) {
+    $pmDomains[] = [
         'slug'        => 'pr',
         'group'       => 'procurement',
         'label'       => 'รายงานขอซื้อขอจ้าง (จจ.)',
@@ -364,8 +396,10 @@ $pmDomains = [
             : ($prStats['total'] > 0 ? ('อนุมัติ ' . number_format($prStats['approved'])) : 'พร้อมขอซื้อ'),
         'badge_soft'  => $prStats['total'] > 0 && $prStats['pending'] === 0,
         'url'         => $canPrView ? publicUrl('pm/procurement/request') : null,
-    ],
-    [
+    ];
+}
+if ($canTorView) {
+    $pmDomains[] = [
         'slug'        => 'tor',
         'group'       => 'procurement',
         'label'       => 'ขอบเขตของงาน TOR (ทข.)',
@@ -379,9 +413,11 @@ $pmDomains = [
             ? ('ฉบับร่าง ' . number_format($torStats['draft']))
             : ($torStats['total'] > 0 ? ('ปิดร่าง ' . number_format($torStats['finalized'])) : 'พร้อมร่าง TOR'),
         'badge_soft'  => $torStats['total'] > 0 && $torStats['draft'] === 0,
-        'url'         => $canTorView ? publicUrl('pm/procurement/tor') : null,
-    ],
-    [
+        'url'         => can('document.generate') ? publicUrl('pm/procurement/tor') : null,
+    ];
+}
+if ($canConView) {
+    $pmDomains[] = [
         'slug'        => 'contract',
         'group'       => 'procurement',
         'label'       => 'สัญญาและหลักประกัน (สญ.)',
@@ -395,9 +431,11 @@ $pmDomains = [
             ? ('ดำเนินการ ' . number_format($conStats['active']))
             : ($conStats['total'] > 0 ? ('เสร็จสิ้น ' . number_format($conStats['completed'])) : 'หลักประกัน ' . number_format($conStats['held_guarantees'])),
         'badge_soft'  => $conStats['total'] > 0,
-        'url'         => $canConManage ? publicUrl('pm/contract/contract') : null,
-    ],
-    [
+        'url'         => publicUrl('pm/contract/contract'),
+    ];
+}
+if ($canInspView) {
+    $pmDomains[] = [
         'slug'        => 'inspection',
         'group'       => 'procurement',
         'label'       => 'ตรวจรับและตั้งเบิก (ตร./บก.)',
@@ -411,9 +449,11 @@ $pmDomains = [
             ? ('รอลงนาม ' . number_format($inspStats['draft']))
             : ('ตั้งเบิก ' . number_format($inspStats['disb_count']) . ' ใบ'),
         'badge_soft'  => ($inspStats['total'] + $inspStats['disb_count']) > 0 && $inspStats['draft'] === 0,
-        'url'         => $canInspView ? publicUrl('pm/contract/inspection') : null,
-    ],
-    [
+        'url'         => publicUrl('pm/contract/inspection'),
+    ];
+}
+if ($canInvView) {
+    $pmDomains[] = [
         'slug'        => 'inventory',
         'group'       => 'stock_asset',
         'label'       => 'คลังวัสดุและเบิกจ่าย (' . number_format($invStats['warehouses']) . ' คลัง)',
@@ -429,9 +469,11 @@ $pmDomains = [
             ? ('รอจ่าย/อนุมัติ ' . number_format($invStats['req_pending']))
             : ($invStats['low_stock'] > 0 ? ('ใกล้หมด ' . number_format($invStats['low_stock'])) : 'สต็อกปกติ'),
         'badge_soft'  => $invStats['low_stock'] === 0 && $invStats['req_pending'] === 0,
-        'url'         => $canInvView ? publicUrl('pm/inventory/index') : null,
-    ],
-    [
+        'url'         => publicUrl('pm/inventory/index'),
+    ];
+}
+if ($canAssetView) {
+    $pmDomains[] = [
         'slug'        => 'asset',
         'group'       => 'stock_asset',
         'label'       => 'ทะเบียนครุภัณฑ์และค่าเสื่อม',
@@ -445,9 +487,11 @@ $pmDomains = [
             ? ('รออนุมัติ ' . number_format($astStats['pending_docs']))
             : ('พร้อมใช้ ' . number_format($astStats['working'])),
         'badge_soft'  => $astStats['total'] > 0,
-        'url'         => $canAssetView ? publicUrl('asset_list') : null,
-    ],
-    [
+        'url'         => publicUrl('asset_list'),
+    ];
+}
+if ($canAuditView) {
+    $pmDomains[] = [
         'slug'        => 'audit',
         'group'       => 'governance',
         'label'       => 'ชุดตรวจ สตง. และระเบียบ ว.804',
@@ -461,9 +505,9 @@ $pmDomains = [
             ? ('ตรวจแล้ว ' . number_format($audStats['checked']) . '/' . number_format($audStats['total']))
             : ('รอประเมิน ' . number_format($audStats['total']) . ' ข้อ'),
         'badge_soft'  => $audStats['total'] > 0 && $audStats['checked'] >= $audStats['total'] && $audStats['failed'] === 0,
-        'url'         => $canAuditView ? publicUrl('pm/report/audit') : null,
-    ],
-];
+        'url'         => publicUrl('pm/report/audit'),
+    ];
+}
 
 $totalDomainItems   = 0;
 $procGroupCount     = 0;
@@ -489,36 +533,83 @@ $formatBahtShort = static function (float $val): string {
 $procDocCount = $planStats['total'] + $prStats['total'] + $torStats['total'];
 $procPending  = $planStats['pending'] + $prStats['pending'] + $torStats['draft'];
 
-$topKpis = [
-    [
-        'hero'  => true,
+$topKpis = [];
+if ($canPlanView || $canPrMetrics || $canTorView) {
+    $topKpis[] = [
+        'hero'  => false,
         'title' => 'แผนและขอซื้อขอจ้าง (ปีงบ ' . $viewingYearLabel . ')',
         'value' => number_format($procDocCount),
         'sub'   => 'แผน ' . number_format($planStats['total']) . ' · PR ' . number_format($prStats['total']) . ' · รอดำเนินการ ' . number_format($procPending),
         'href'  => $canPrView ? publicUrl('pm/procurement/request') : ($canPlanView ? publicUrl('pm/procurement/plan') : null),
-    ],
-    [
+    ];
+}
+if ($canConView || $canInspView) {
+    $topKpis[] = [
         'hero'  => false,
         'title' => 'สัญญาและตรวจรับพัสดุ',
         'value' => number_format($conStats['total'] + $inspStats['total']),
         'sub'   => 'สัญญา ' . number_format($conStats['total']) . ' (' . $formatBahtShort($conStats['amount']) . ') · ตรวจรับ ' . number_format($inspStats['total']),
-        'href'  => $canConManage ? publicUrl('pm/contract/contract') : ($canInspView ? publicUrl('pm/contract/inspection') : null),
-    ],
-    [
+        'href'  => $canConView ? publicUrl('pm/contract/contract') : publicUrl('pm/contract/inspection'),
+    ];
+}
+if ($canAssetView) {
+    $topKpis[] = [
         'hero'  => false,
         'title' => 'ทะเบียนครุภัณฑ์โรงพยาบาล',
         'value' => number_format($astStats['total']),
         'sub'   => 'พร้อมใช้ ' . number_format($astStats['working']) . ' · ยืมใช้งาน ' . number_format($astStats['active_loans']) . ' ชิ้น',
-        'href'  => $canAssetView ? publicUrl('asset_list') : null,
-    ],
-    [
+        'href'  => publicUrl('asset_list'),
+    ];
+}
+if ($canInvView) {
+    $topKpis[] = [
         'hero'  => false,
         'title' => 'คลังวัสดุและเบิกจ่าย',
         'value' => number_format($invStats['warehouses']) . ' คลัง',
         'sub'   => 'วัสดุ ' . number_format($invStats['materials']) . ' รายการ · รอจ่าย/อนุมัติ ' . number_format($invStats['req_pending']),
-        'href'  => $canInvView ? publicUrl('pm/inventory/index') : null,
-    ],
-];
+        'href'  => publicUrl('pm/inventory/index'),
+    ];
+}
+if (!empty($topKpis)) {
+    $topKpis[0]['hero'] = true;
+}
+
+$opsTiles = [];
+if ($canSysManage || $canDocTpl) {
+    $opsTiles[] = [
+        'icon'  => 'fa-solid fa-file-shield',
+        'title' => 'ชนิดเอกสารราชการและแม่แบบ',
+        'sub'   => number_format($docTypeCount) . ' ชนิดเอกสาร · ' . number_format($templateCount) . ' แม่แบบพิมพ์',
+        'href'  => $canDocTpl ? publicUrl('pm/document/form') : ($canSysManage ? publicUrl('pm/settings/master') : null),
+    ];
+}
+if ($canSysManage || $canInvView) {
+    $opsTiles[] = [
+        'icon'  => 'fa-solid fa-database',
+        'title' => 'หมวดวัสดุ หน่วยนับ และแหล่งเงิน',
+        'sub'   => number_format($materialCatCount) . ' หมวด · ' . number_format($unitCount) . ' หน่วย · ' . number_format($fundingCount) . ' แหล่งเงิน',
+        'href'  => $canSysManage ? publicUrl('pm/settings/master') : ($canInvView ? publicUrl('pm/inventory/materials') : null),
+    ];
+}
+if ($canSysManage) {
+    $opsTiles[] = [
+        'icon'  => 'fa-solid fa-signature',
+        'title' => 'ผู้ลงนามในเอกสารราชการ',
+        'sub'   => $emptySignatories > 0
+            ? ('รอกรอกชื่อผู้ลงนาม ' . number_format($emptySignatories) . ' ตำแหน่ง')
+            : 'ตั้งค่าผู้ลงนามครบทั้ง 4 ตำแหน่งแล้ว',
+        'href'  => publicUrl('pm/settings/master?set=org_signatories'),
+    ];
+}
+if ($canAuditView) {
+    $opsTiles[] = [
+        'icon'  => 'fa-solid fa-magnifying-glass-chart',
+        'title' => 'ชุดตรวจ สตง. และ ว.804',
+        'sub'   => 'ประเมินแล้ว ' . number_format($audStats['checked']) . ' จาก ' . number_format($audStats['total']) . ' ข้อตรวจ',
+        'href'  => publicUrl('pm/report/audit'),
+    ];
+}
+$hasExecBento = !empty($topKpis) || !empty($pmDomains) || !empty($opsTiles);
 
 // จัดหมวดหมู่ลิงก์ที่เปิดใช้งานจาก navTree() สำหรับตัวกรองด้านล่าง
 $enabledModuleCounts = ['all' => count($enabledLinks)];
@@ -1149,9 +1240,11 @@ a.dash-ops-item:hover .dash-ne-arrow {
         <?php echo renderFlash('bad', $errorMsg); ?>
     <?php endif; ?>
 
+    <?php if ($hasExecBento): ?>
     <!-- SECTION 1 — Executive Procurement, Contract, Asset & Inventory Bento Workspace -->
     <section class="dash-exec-bento" aria-label="ภาพรวมระบบพัสดุ จัดซื้อจัดจ้าง สัญญา คลังวัสดุ และครุภัณฑ์">
-        <!-- Top 4-Card Executive KPI Strip -->
+        <?php if (!empty($topKpis)): ?>
+        <!-- Top Executive KPI Strip -->
         <div class="dash-kpi-strip">
             <?php foreach ($topKpis as $kpi):
                 $kTag  = $kpi['href'] !== null ? 'a' : 'div';
@@ -1172,9 +1265,12 @@ a.dash-ops-item:hover .dash-ne-arrow {
             </<?php echo $kTag; ?>>
             <?php endforeach; ?>
         </div>
+        <?php endif; ?>
 
+        <?php if (!empty($pmDomains) || !empty($opsTiles)): ?>
         <!-- Main 2-Column Executive Workspace (Left 6 Cols / Right 6 Cols) -->
         <div class="dash-main-workspace">
+            <?php if (!empty($pmDomains)): ?>
             <!-- Left Panel: Interactive Supply-Chain Pipeline & Domains -->
             <div class="dash-left-col dash-panel-pad">
                 <div class="dash-panel-hdr">
@@ -1216,9 +1312,11 @@ a.dash-ops-item:hover .dash-ne-arrow {
                 </div>
                 <div id="pmDomainRows" class="dash-cat-rows scroll-clean"></div>
             </div>
+            <?php endif; ?>
 
             <!-- Right Column: Single-Accent Vertical Gradient Column Chart + 2x2 Readiness & Quick-Actions Grid -->
             <div class="dash-right-col flex flex-col justify-between">
+                <?php if (!empty($pmDomains)): ?>
                 <!-- Right Top: Single-Accent Vertical Column Chart -->
                 <div class="dash-chart-surface">
                     <div class="dash-panel-hdr mb-2">
@@ -1249,7 +1347,9 @@ a.dash-ops-item:hover .dash-ne-arrow {
                         </div>
                     </div>
                 </div>
+                <?php endif; ?>
 
+                <?php if (!empty($opsTiles)): ?>
                 <!-- Right Bottom: 2x2 Minimalist Readiness & Governance Grid -->
                 <div class="dash-ops-surface">
                     <div class="dash-panel-hdr">
@@ -1267,36 +1367,6 @@ a.dash-ops-item:hover .dash-ne-arrow {
                         <?php endif; ?>
                     </div>
 
-                    <?php
-                    $opsTiles = [
-                        [
-                            'icon'  => 'fa-solid fa-file-shield',
-                            'title' => 'ชนิดเอกสารราชการและแม่แบบ',
-                            'sub'   => number_format($docTypeCount) . ' ชนิดเอกสาร · ' . number_format($templateCount) . ' แม่แบบพิมพ์',
-                            'href'  => can('document.template.manage') ? publicUrl('pm/document/form') : ($canSysManage ? publicUrl('pm/settings/master') : null),
-                        ],
-                        [
-                            'icon'  => 'fa-solid fa-database',
-                            'title' => 'หมวดวัสดุ หน่วยนับ และแหล่งเงิน',
-                            'sub'   => number_format($materialCatCount) . ' หมวด · ' . number_format($unitCount) . ' หน่วย · ' . number_format($fundingCount) . ' แหล่งเงิน',
-                            'href'  => $canSysManage ? publicUrl('pm/settings/master') : ($canInvView ? publicUrl('pm/inventory/materials') : null),
-                        ],
-                        [
-                            'icon'  => 'fa-solid fa-signature',
-                            'title' => 'ผู้ลงนามในเอกสารราชการ',
-                            'sub'   => $emptySignatories > 0
-                                ? ('รอกรอกชื่อผู้ลงนาม ' . number_format($emptySignatories) . ' ตำแหน่ง')
-                                : 'ตั้งค่าผู้ลงนามครบทั้ง 4 ตำแหน่งแล้ว',
-                            'href'  => $canSysManage ? publicUrl('pm/settings/master?set=org_signatories') : null,
-                        ],
-                        [
-                            'icon'  => 'fa-solid fa-magnifying-glass-chart',
-                            'title' => 'ชุดตรวจ สตง. และ ว.804',
-                            'sub'   => 'ประเมินแล้ว ' . number_format($audStats['checked']) . ' จาก ' . number_format($audStats['total']) . ' ข้อตรวจ',
-                            'href'  => $canAuditView ? publicUrl('pm/report/audit') : null,
-                        ],
-                    ];
-                    ?>
                     <div class="dash-ops-grid">
                         <?php foreach ($opsTiles as $tile):
                             $tTag  = $tile['href'] !== null ? 'a' : 'div';
@@ -1315,9 +1385,12 @@ a.dash-ops-item:hover .dash-ne-arrow {
                         <?php endforeach; ?>
                     </div>
                 </div>
+                <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
     </section>
+    <?php endif; ?>
 
     <!-- SECTION 2 — Accessible Modules Directory (Strictly RBAC-filtered via navTree()) -->
     <section class="pm-dir-bento" aria-label="เมนูระบบพัสดุที่เปิดใช้งานตามสิทธิ์ของคุณ">

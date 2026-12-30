@@ -14,15 +14,6 @@ require_once __DIR__ . '/../../../src/modules/inventory/lots.php';
 require_once __DIR__ . '/../../../src/modules/procurement/committees.php';
 require_once __DIR__ . '/../../../src/modules/shared/master_data.php';
 
-if (isset($_GET['switch_wh'])) {
-    $sw = trim((string)$_GET['switch_wh']);
-    if ($sw === 'all' || $sw === '0') {
-        setActiveWarehouse(0);
-    } elseif (ctype_digit($sw) && (int)$sw > 0) {
-        setActiveWarehouse((int)$sw);
-    }
-}
-
 if (is_file(__DIR__ . '/_warehouse_bar.php')) {
     require_once __DIR__ . '/_warehouse_bar.php';
 }
@@ -35,15 +26,23 @@ function h(?string $s): string
 $userId  = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $countId = isset($_GET['count_id']) ? (int)$_GET['count_id'] : 0;
 
+$isGlobalWh        = hasGlobalWarehouseAccess($userId);
 $allowedWarehouses = userAllowedWarehouses($userId, 'inventory.material.manage');
+$noWarehouseAccess = !$isGlobalWh && empty($allowedWarehouses);
+
 $warehouseById = [];
 foreach (warehouseList(['active_only' => true]) as $w) {
     $warehouseById[(int)$w['id']] = $w;
 }
 
-$defaultWhId = activeWarehouseId($userId);
-if (!canOnWarehouse('inventory.material.manage', $defaultWhId, $userId) && !empty($allowedWarehouses)) {
-    $defaultWhId = (int)$allowedWarehouses[0]['id'];
+$defaultWhId = 0;
+if (!$noWarehouseAccess) {
+    $candWh = (int)(activeWarehouseId($userId) ?? 0);
+    if ($candWh > 0 && canOnWarehouse('inventory.material.manage', $candWh, $userId)) {
+        $defaultWhId = $candWh;
+    } elseif (!empty($allowedWarehouses)) {
+        $defaultWhId = (int)$allowedWarehouses[0]['id'];
+    }
 }
 
 $error      = null;
@@ -182,19 +181,29 @@ $filterApplied    = false;
 
 $selectedWhId     = isset($_GET['warehouse_id']) && (int)$_GET['warehouse_id'] > 0
     ? (int)$_GET['warehouse_id'] : $defaultWhId;
+if ($selectedWhId > 0 && !canOnWarehouse('inventory.material.manage', $selectedWhId, $userId)) {
+    $selectedWhId = $defaultWhId;
+}
 $filterCategoryId = isset($_GET['category_id']) ? trim((string)$_GET['category_id']) : '';
 $filterLocation   = isset($_GET['location_filter']) ? trim((string)$_GET['location_filter']) : '';
 $filterSearch     = isset($_GET['search']) ? trim((string)$_GET['search']) : '';
 $includeZero      = !empty($_GET['include_zero']);
 
-if ($countId <= 0) {
+if ($countId <= 0 && !$noWarehouseAccess) {
     try {
         $categories     = masterList('material_categories', true);
         $committees     = committeeList(['status' => 'active']);
         $existingCounts = stockCountList([
-            'warehouse_id' => isset($_GET['warehouse_id']) && (int)$_GET['warehouse_id'] > 0 ? (int)$_GET['warehouse_id'] : null,
+            'warehouse_id' => isset($_GET['warehouse_id']) && (int)$_GET['warehouse_id'] > 0 && canOnWarehouse('inventory.material.manage', (int)$_GET['warehouse_id'], $userId)
+                ? (int)$_GET['warehouse_id'] : null,
             'limit'        => 35,
         ]);
+        if (!$isGlobalWh) {
+            $existingCounts = array_values(array_filter(
+                $existingCounts,
+                fn($ec) => canOnWarehouse('inventory.material.manage', (int)($ec['warehouse_id'] ?? 0), $userId)
+            ));
+        }
     } catch (PDOException $e) {
         error_log('count.php (load master): ' . $e->getMessage());
         $loadError = 'ไม่สามารถโหลดข้อมูลตั้งต้นของระบบตรวจนับได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
@@ -241,7 +250,7 @@ if ($countId <= 0) {
             $candidateLots = [];
         }
     }
-} else {
+} elseif ($countId > 0) {
     try {
         $count = stockCountGet($countId);
     } catch (PDOException $e) {
@@ -313,6 +322,15 @@ include __DIR__ . '/../../../src/header.php';
     <?php if ($error !== null): echo renderFlash('bad', $error); endif; ?>
     <?php if ($loadError !== null): echo renderFlash('bad', $loadError); endif; ?>
 
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายสิทธิ์ตรวจนับสต็อกประจำคลังใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php else: ?>
     <!-- ============= รายการรอบตรวจนับที่มีอยู่ ============= -->
     <?php if ($loadError === null && !empty($existingCounts)): ?>
     <section class="fl-box">
@@ -555,6 +573,7 @@ include __DIR__ . '/../../../src/header.php';
             </button>
         </div>
     </form>
+    <?php endif; ?>
     <?php endif; ?>
 </div>
 <script>

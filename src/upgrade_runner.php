@@ -201,6 +201,22 @@ function dbUpgradeCheck(PDO $pdo): array
                         ];
                     }
                 }
+                // ยืนยันว่า inspector ไม่มี contract.contract.manage (SoD: อ่านอย่างเดียวด้วย contract.contract.view)
+                if ($perm[0] === 'contract.contract.view') {
+                    $revInsp = $pdo->query(
+                        "SELECT COUNT(*) FROM role_permissions rp
+                         JOIN roles r ON r.id = rp.role_id
+                         JOIN permissions p ON p.id = rp.permission_id
+                         WHERE r.code = 'inspector' AND p.code = 'contract.contract.manage'"
+                    );
+                    if ((int)$revInsp->fetchColumn() > 0) {
+                        $issues[] = [
+                            'type'  => 'missing_seed',
+                            'table' => 'role_permissions',
+                            'label' => 'บทบาท `inspector` ไม่ควรถือสิทธิ์ `contract.contract.manage` (ต้องเพิกถอนเพื่อแยกหน้าที่ SoD)',
+                        ];
+                    }
+                }
             }
         }
     } catch (PDOException $e) {
@@ -707,6 +723,16 @@ function dbUpgradeApply(PDO $pdo): array
             );
             if ($delApv > 0) {
                 $applied[] = ['icon' => 'user-shield', 'msg' => 'เพิกถอนสิทธิ์ `report.audit.manage` จากบทบาท `approver`'];
+            }
+
+            $delInsp = $pdo->exec(
+                "DELETE rp FROM role_permissions rp
+                 JOIN roles r ON r.id = rp.role_id
+                 JOIN permissions p ON p.id = rp.permission_id
+                 WHERE r.code = 'inspector' AND p.code = 'contract.contract.manage'"
+            );
+            if ($delInsp > 0) {
+                $applied[] = ['icon' => 'user-shield', 'msg' => 'เพิกถอนสิทธิ์ `contract.contract.manage` จากบทบาท `inspector` (แยกหน้าที่ SoD)'];
             }
         } catch (PDOException $e) {
             $errors[] = 'Sync permissions/role_permissions ล้มเหลว: ' . $e->getMessage();
@@ -1629,6 +1655,25 @@ function _upgradeExpectedTables(): array
               KEY `ix_ur_role` (`role_id`),
               CONSTRAINT `fk_ur_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
               CONSTRAINT `fk_ur_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            'columns' => [],
+        ],
+
+        'user_permissions' => [
+            'create_sql' => "CREATE TABLE IF NOT EXISTS `user_permissions` (
+              `user_id` int(11) NOT NULL,
+              `permission_id` int(11) NOT NULL,
+              `effect` enum('allow','deny') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'allow',
+              `scope` enum('own','department','all') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'all',
+              `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+              `granted_by` int(11) DEFAULT NULL,
+              `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (`user_id`, `permission_id`),
+              KEY `ix_up_perm` (`permission_id`),
+              KEY `ix_up_granted_by` (`granted_by`),
+              CONSTRAINT `fk_up_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_up_perm` FOREIGN KEY (`permission_id`) REFERENCES `permissions` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+              CONSTRAINT `fk_up_granted_by` FOREIGN KEY (`granted_by`) REFERENCES `users` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             'columns' => [],
         ],
@@ -3586,6 +3631,7 @@ function _upgradeRequiredPermissions(): array
         ['report.audit.manage',          'report',    'บันทึกผลชุดตรวจ สตง. และ ว.804',  725],
         ['inventory.material.view',      'inventory', 'ดูทะเบียนวัสดุและยอดคงเหลือ',     300],
         ['inventory.requisition.create', 'inventory', 'สร้างใบเบิกวัสดุ',                330],
+        ['contract.contract.view',       'contract',  'ดูทะเบียนสัญญาและงวดงาน',         495],
     ];
 }
 
@@ -3597,6 +3643,11 @@ function _upgradeRequiredRolePermissions(): array
         ['supply_officer', 'report.audit.manage'],
         ['technician',     'inventory.material.view'],
         ['technician',     'inventory.requisition.create'],
+        ['admin',          'contract.contract.view'],
+        ['supply_head',    'contract.contract.view'],
+        ['supply_officer', 'contract.contract.view'],
+        ['inspector',      'contract.contract.view'],
+        ['approver',       'contract.contract.view'],
     ];
 }
 
@@ -3607,21 +3658,25 @@ function _upgradeRequiredPagePermissions(): array
         'auth_provider_callback.php'           => [null, 1, 'Callback สำหรับ Provider ID OAuth'],
         'auth_thaid.php'                       => [null, 1, 'เข้าสู่ระบบด้วย ThaiD (ก่อนล็อกอิน)'],
         'auth_thaid_callback.php'              => [null, 1, 'Callback สำหรับ ThaiD OAuth'],
+        'roles.php'                            => ['system.user.manage', 0, 'จัดการบทบาทและสิทธิ์ (RBAC Matrix)'],
         'repair_settings.php'                  => ['repair.repair.manage', 0, 'ตั้งค่าเอกสารราชการของระบบแจ้งซ่อม'],
         'repair_locations.php'                 => ['repair.repair.manage', 0, 'จุดติดตั้งและอาคารสถานที่ QR'],
         'api/test_telegram.php'                => ['system.settings.manage', 0, 'ทดสอบส่งข้อความแจ้งเตือน Telegram'],
         'api/test_moph_notify.php'             => ['system.settings.manage', 0, 'ทดสอบการเชื่อมต่อ MOPH Notify'],
         'pm/inventory/requisition_view.php'    => ['inventory.requisition.create|inventory.requisition.approve|inventory.requisition.issue|inventory.receipt.create|inventory.material.view', 0, 'ดูรายละเอียดใบเบิก'],
         'pm/inventory/warehouses.php'          => ['inventory.material.manage', 0, 'ตั้งค่าคลังและสิทธิ์ประจำคลัง'],
+        'pm/inventory/warehouse.php'           => ['inventory.material.view', 0, 'พื้นที่ทำงานคลังวัสดุรายคลัง'],
         'pm/inventory/transfer.php'            => ['inventory.requisition.issue|inventory.requisition.create', 0, 'โอนวัสดุระหว่างคลัง'],
         'pm/inventory/disposal.php'            => ['inventory.material.view|inventory.material.manage', 0, 'ตัดจำหน่ายวัสดุเสื่อมสภาพและยืม-คืนเวชภัณฑ์'],
-        'pm/asset/disposal.php'                => ['asset.asset.manage|asset.disposal.approve|asset.asset.view', 0, 'ยื่นขอจำหน่ายพัสดุ + ดู/อนุมัติคำขอ'],
+        'pm/asset/depreciation.php'            => ['asset.asset.view|asset.depreciation.run', 0, 'ดูค่าเสื่อมราคาครุภัณฑ์ + คำนวณค่าเสื่อม'],
+        'pm/asset/disposal.php'                => ['asset.asset.manage|asset.disposal.approve', 0, 'ยื่นขอจำหน่ายพัสดุ + ดู/อนุมัติคำขอ'],
         'pm/asset/transfer.php'                => ['asset.asset.view|asset.asset.manage', 0, 'โอนย้ายครุภัณฑ์ข้ามหน่วยงาน'],
         'pm/asset/loan.php'                    => ['asset.asset.view|asset.asset.manage', 0, 'ยืม-คืนครุภัณฑ์และอุปกรณ์ Home-Ward'],
         'pm/asset/service_contract.php'        => ['asset.asset.view|asset.asset.manage', 0, 'คุมประกันครุภัณฑ์และสัญญา MA'],
         'pm/asset/vehicle_ems.php'             => ['asset.asset.view|asset.asset.manage|repair.repair.create', 0, 'รถพยาบาลฉุกเฉิน EMS และสมุดคุมเชื้อเพลิง'],
         'pm/procurement/plan.php'              => ['procurement.plan.view|procurement.plan.approve', 0, 'แผนจัดซื้อจัดจ้างประจำปี'],
-        'pm/procurement/request.php'           => ['procurement.request.create|procurement.request.approve|procurement.plan.view', 0, 'รายงานขอซื้อขอจ้าง'],
+        'pm/procurement/request.php'           => ['procurement.request.create|procurement.request.approve', 0, 'รายงานขอซื้อขอจ้าง'],
+        'pm/contract/contract.php'             => ['contract.contract.view|contract.contract.manage', 0, 'สัญญาและงวดงาน'],
         'pm/contract/inspection.php'           => ['core.index.view', 0, 'ตรวจรับพัสดุ (เปิดให้กรรมการที่แต่งตั้งลงนามได้)'],
         'pm/report/audit.php'                  => ['report.audit.view|report.audit.manage', 0, 'ชุดตรวจ สตง./ว.804'],
     ];
@@ -3643,7 +3698,7 @@ function _upgradeRequiredNavItems(): array
         ['id' => 73, 'parent_id' => 20, 'module' => 'asset',       'label_th' => 'รถพยาบาล EMS และเชื้อเพลิง', 'icon' => 'fa-solid fa-truck-medical', 'url' => 'pm/asset/vehicle_ems.php',    'permission_code' => 'asset.asset.view|asset.asset.manage|repair.repair.create', 'sort_order' => 40, 'is_active' => 1],
         ['id' => 31, 'parent_id' => 30, 'module' => 'procurement', 'label_th' => 'แผนจัดซื้อ',        'icon' => 'fa-solid fa-list-check',     'url' => 'pm/procurement/plan.php',              'permission_code' => 'procurement.plan.view|procurement.plan.approve', 'sort_order' => 10, 'is_active' => 1],
         ['id' => 32, 'parent_id' => 30, 'module' => 'procurement', 'label_th' => 'ขอซื้อขอจ้าง',      'icon' => 'fa-solid fa-file-circle-plus','url' => 'pm/procurement/request.php',          'permission_code' => 'procurement.request.create|procurement.request.approve', 'sort_order' => 20, 'is_active' => 1],
-        ['id' => 41, 'parent_id' => 40, 'module' => 'contract',    'label_th' => 'สัญญา',            'icon' => 'fa-solid fa-file-signature', 'url' => 'pm/contract/contract.php',             'permission_code' => 'contract.contract.manage',     'sort_order' => 10, 'is_active' => 1],
+        ['id' => 41, 'parent_id' => 40, 'module' => 'contract',    'label_th' => 'สัญญา',            'icon' => 'fa-solid fa-file-signature', 'url' => 'pm/contract/contract.php',             'permission_code' => 'contract.contract.view|contract.contract.manage', 'sort_order' => 10, 'is_active' => 1],
         ['id' => 42, 'parent_id' => 40, 'module' => 'contract',    'label_th' => 'หลักประกัน',        'icon' => 'fa-solid fa-shield-halved',  'url' => 'pm/contract/guarantee.php',            'permission_code' => 'contract.guarantee.manage',    'sort_order' => 20, 'is_active' => 1],
         ['id' => 43, 'parent_id' => 40, 'module' => 'contract',    'label_th' => 'ตรวจรับ',          'icon' => 'fa-solid fa-square-check',   'url' => 'pm/contract/inspection.php',           'permission_code' => 'contract.inspection.perform',  'sort_order' => 30, 'is_active' => 1],
         ['id' => 44, 'parent_id' => 40, 'module' => 'contract',    'label_th' => 'ตั้งเบิก',          'icon' => 'fa-solid fa-money-check-dollar', 'url' => 'pm/contract/disbursement.php',   'permission_code' => 'contract.disbursement.submit', 'sort_order' => 40, 'is_active' => 1],

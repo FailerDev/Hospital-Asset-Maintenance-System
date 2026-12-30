@@ -80,6 +80,7 @@ if (!function_exists('whProfileLabel')) {
 
 // ---------------------------------------------------------------------------
 // ซิงก์ ?switch_wh= (รวมถึง ?wh= / ?warehouse_id=) เข้า $_SESSION['active_warehouse_id'] ทันทีที่โหลดไฟล์นี้
+// บังคับตรวจสิทธิ์แบบ Strict RBAC — อนุญาต 'all' เฉพาะผู้ใช้ Global หรือมีสิทธิ์มากกว่า 1 คลัง
 // ---------------------------------------------------------------------------
 (function (): void {
     $rawSwitch = $_GET['switch_wh'] ?? ($_GET['wh'] ?? ($_GET['warehouse_id'] ?? null));
@@ -87,11 +88,15 @@ if (!function_exists('whProfileLabel')) {
         return;
     }
     $val = trim((string)$rawSwitch);
+    $uid = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
     if ($val === 'all' || $val === '0') {
-        setActiveWarehouse(0);
+        $canSelectAll = hasGlobalWarehouseAccess($uid) || count(userAllowedWarehouses($uid, 'inventory.material.view')) > 1;
+        if ($canSelectAll) {
+            setActiveWarehouse(0);
+        }
     } elseif (ctype_digit($val) && (int)$val > 0) {
         $targetId = (int)$val;
-        if (canOnWarehouse('inventory.material.view', $targetId) || can('inventory.requisition.create')) {
+        if (canOnWarehouse('inventory.material.view', $targetId, $uid)) {
             setActiveWarehouse($targetId);
         }
     }
@@ -122,17 +127,20 @@ if (!function_exists('renderWarehouseContextBar')) {
         $showManageBtn = array_key_exists('show_manage_btn', $opts) ? (bool)$opts['show_manage_btn'] : true;
         $preserve      = is_array($opts['preserve_params'] ?? null) ? $opts['preserve_params'] : [];
 
+        $allowed      = userAllowedWarehouses($userId, $perm);
+        $isGlobal     = hasGlobalWarehouseAccess($userId);
+        $canSelectAll = $allowAll && ($isGlobal || count($allowed) > 1);
+
         if (array_key_exists('selected_id', $opts)) {
             $selectedId = $opts['selected_id'] !== null && (int)$opts['selected_id'] > 0
                 ? (int)$opts['selected_id']
-                : ($allowAll ? null : activeWarehouseId($userId));
+                : ($canSelectAll ? null : activeWarehouseId($userId));
         } else {
-            $selectedId = $allowAll ? activeWarehouseSelection($userId, false) : activeWarehouseId($userId);
+            $selectedId = $canSelectAll ? activeWarehouseSelection($userId, false) : activeWarehouseId($userId);
         }
 
-        $allowed = userAllowedWarehouses($userId, $perm);
-        if (empty($allowed)) {
-            $allowed = warehouseList(['active_only' => true]);
+        if (!$canSelectAll && ($selectedId === null || $selectedId <= 0) && !empty($allowed)) {
+            $selectedId = (int)$allowed[0]['id'];
         }
 
         $activeWh = null;
@@ -143,9 +151,30 @@ if (!function_exists('renderWarehouseContextBar')) {
                     break;
                 }
             }
-            if ($activeWh === null) {
+            if ($activeWh === null && $isGlobal) {
                 $activeWh = warehouseGet($selectedId);
+            } elseif ($activeWh === null && !$canSelectAll && !empty($allowed)) {
+                $activeWh   = $allowed[0];
+                $selectedId = (int)$activeWh['id'];
             }
+        }
+
+        if (empty($allowed) && !$isGlobal) {
+            ob_start();
+            ?>
+            <section class="fl-box no-print" style="border-left: 4px solid var(--warn-soft-ink);">
+                <div class="px-4 py-3 flex items-center gap-3">
+                    <div class="fl-tile fl-tone-warn" style="width: 40px; height: 40px; font-size: 16px;">
+                        <i class="fa-solid fa-warehouse" aria-hidden="true"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <strong class="text-sm font-bold fl-t-strong block">ยังไม่ได้รับมอบสิทธิ์เข้าถึงคลังวัสดุ</strong>
+                        <span class="text-xs fl-t-sub">กรุณาติดต่อผู้ดูแลระบบหรือหัวหน้าพัสดุเพื่อกำหนดสิทธิ์ประจำคลัง</span>
+                    </div>
+                </div>
+            </section>
+            <?php
+            return (string)ob_get_clean();
         }
 
         $pageKey = function_exists('currentPageKey') ? currentPageKey() : 'pm/inventory/index.php';
@@ -227,7 +256,7 @@ if (!function_exists('renderWarehouseContextBar')) {
 
                     <label for="whContextSelect" class="sr-only">สลับคลังวัสดุ</label>
                     <select id="whContextSelect" name="<?php echo whEsc($paramName); ?>" onchange="this.form.submit()" class="cc-select" style="flex: 1 1 190px; width: auto; min-width: 0; max-width: 100%;">
-                        <?php if ($allowAll): ?>
+                        <?php if ($canSelectAll): ?>
                             <option value="all" <?php echo ($selectedId === null) ? 'selected' : ''; ?>>
                                 ทุกคลังวัสดุ (ภาพรวม <?php echo count($allowed); ?> คลัง)
                             </option>
@@ -255,8 +284,14 @@ if (!function_exists('renderWarehouseContextBar')) {
                         <button type="submit" class="cc-btn cc-btn-primary cc-btn-sm">สลับคลัง</button>
                     </noscript>
 
-                    <?php if ($showManageBtn && can('inventory.material.manage')): ?>
-                        <a href="<?php echo whEsc(publicUrl('pm/inventory/warehouses')); ?>" class="cc-btn cc-btn-ghost cc-btn-sm" title="ตั้งค่าคลังวัสดุและสิทธิ์ประจำคลัง">
+                    <?php if ($activeWh !== null): ?>
+                        <a href="<?php echo whEsc(publicUrl('pm/inventory/warehouse.php?id=' . (int)$activeWh['id'])); ?>" class="cc-btn cc-btn-ghost cc-btn-sm" title="เปิดพื้นที่ทำงานเฉพาะคลังนี้">
+                            <i class="fa-solid fa-door-open"></i> พื้นที่คลังนี้
+                        </a>
+                    <?php endif; ?>
+
+                    <?php if ($showManageBtn && can('inventory.material.manage') && ($activeWh === null || canOnWarehouse('inventory.material.manage', (int)$activeWh['id'], $userId))): ?>
+                        <a href="<?php echo whEsc(publicUrl('pm/inventory/warehouses.php' . ($activeWh !== null ? '?manage_wh=' . (int)$activeWh['id'] : ''))); ?>" class="cc-btn cc-btn-ghost cc-btn-sm" title="ตั้งค่าคลังวัสดุและสิทธิ์ประจำคลัง">
                             <i class="fa-solid fa-warehouse"></i> ตั้งค่าคลัง
                         </a>
                     <?php endif; ?>

@@ -14,15 +14,6 @@ require_once __DIR__ . '/../../../src/modules/inventory/lots.php';
 require_once __DIR__ . '/../../../src/modules/shared/doc_number.php';
 require_once __DIR__ . '/../../../src/modules/shared/master_data.php';
 
-if (isset($_GET['switch_wh'])) {
-    $sw = trim((string)$_GET['switch_wh']);
-    if ($sw === 'all' || $sw === '0') {
-        setActiveWarehouse(0);
-    } elseif (ctype_digit($sw) && (int)$sw > 0) {
-        setActiveWarehouse((int)$sw);
-    }
-}
-
 if (is_file(__DIR__ . '/_warehouse_bar.php')) {
     require_once __DIR__ . '/_warehouse_bar.php';
 }
@@ -57,11 +48,28 @@ $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $id     = isset($_GET['id']) ? (int)$_GET['id'] : (isset($_POST['id']) ? (int)$_POST['id'] : 0);
 $today  = date('Y-m-d');
 
+$isGlobalWh            = hasGlobalWarehouseAccess($userId);
+$allowedViewWarehouses = userAllowedWarehouses($userId, 'inventory.material.view');
+$allowedIssueWarehouses = userAllowedWarehouses($userId, 'inventory.requisition.issue');
+$noWarehouseAccess     = !$isGlobalWh && empty($allowedViewWarehouses) && empty($allowedIssueWarehouses);
+
 $activeWhSel = activeWarehouseSelection($userId, true);
+if ($activeWhSel === 0) {
+    $activeWhSel = null;
+}
 $allWarehouses = warehouseList(['active_only' => true]);
 $warehouseById = [];
 foreach ($allWarehouses as $w) {
     $warehouseById[(int)$w['id']] = $w;
+}
+
+$defaultFromWh = ($activeWhSel !== null && $activeWhSel > 0)
+    ? $activeWhSel
+    : (int)defaultWarehouseIdForUser($userId);
+if ($defaultFromWh <= 0 && !empty($allowedIssueWarehouses)) {
+    $defaultFromWh = (int)$allowedIssueWarehouses[0]['id'];
+} elseif ($defaultFromWh <= 0 && !empty($allowedViewWarehouses)) {
+    $defaultFromWh = (int)$allowedViewWarehouses[0]['id'];
 }
 
 $error = null;
@@ -71,7 +79,7 @@ unset($_SESSION['trn_flash']);
 $postedHeader = [
     'from_warehouse_id' => isset($_GET['from_warehouse_id']) && (int)$_GET['from_warehouse_id'] > 0
         ? (int)$_GET['from_warehouse_id']
-        : ($activeWhSel !== null && $activeWhSel > 0 ? $activeWhSel : defaultWarehouseIdForUser($userId)),
+        : $defaultFromWh,
     'to_warehouse_id'   => isset($_GET['to_warehouse_id']) ? (int)$_GET['to_warehouse_id'] : 0,
     'transfer_date'     => $today,
     'note'              => '',
@@ -127,6 +135,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($autoComplete) {
                 if (!canOnWarehouse('inventory.requisition.issue', $fromWhId, $userId)) {
                     throw new RuntimeException('คุณไม่มีสิทธิ์ตัดจ่ายโอนออกจากคลังต้นทางที่เลือก (สามารถบันทึกเป็นคำขอโอนรอดำเนินการแทนได้)');
+                }
+            } elseif (!$isGlobalWh) {
+                $canTouchFrom = canOnWarehouse('inventory.requisition.issue|inventory.material.view', $fromWhId, $userId);
+                $canTouchTo   = canOnWarehouse('inventory.requisition.issue|inventory.material.view', $toWhId, $userId);
+                if (!$canTouchFrom && !$canTouchTo) {
+                    throw new RuntimeException('คุณไม่มีสิทธิ์สร้างคำขอโอนระหว่างคลังที่ไม่ได้รับมอบหมาย');
                 }
             }
             $newId = createStockTransfer(
@@ -214,6 +228,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // =============================================================================
 $loadError     = null;
 $transfer      = null;
+$forbidden     = false;
 $transfersList = [];
 $docNoPreview  = null;
 $materialsJs   = [];
@@ -227,7 +242,7 @@ $fltFromWh = isset($_GET['from_wh']) ? (int)$_GET['from_wh'] : 0;
 $fltToWh   = isset($_GET['to_wh'])   ? (int)$_GET['to_wh']   : 0;
 $fltStatus = isset($_GET['status'])  ? trim((string)$_GET['status']) : '';
 
-if ($id <= 0) {
+if ($id <= 0 && !$noWarehouseAccess) {
     try {
         $docNoPreview = peekDocNo('trn');
     } catch (Throwable $e) {
@@ -249,6 +264,14 @@ if ($id <= 0) {
             $listFilter['status'] = $fltStatus;
         }
         $transfersList = transferList($listFilter);
+        if (!$isGlobalWh) {
+            $transfersList = array_values(array_filter($transfersList, function (array $tr) use ($userId): bool {
+                $isOwn = ($userId !== null && (int)($tr['created_by'] ?? 0) === $userId);
+                return $isOwn
+                    || canOnWarehouse('inventory.material.view|inventory.requisition.issue', (int)$tr['from_warehouse_id'], $userId)
+                    || canOnWarehouse('inventory.material.view|inventory.requisition.issue', (int)$tr['to_warehouse_id'], $userId);
+            }));
+        }
 
         $unitMap = array_column(masterList('units', true), 'name_th', 'id');
         $activeMaterials = materialList(['is_active' => 1]);
@@ -315,7 +338,7 @@ if ($id <= 0) {
         error_log('transfer.php (load list): ' . $e->getMessage());
         $loadError = 'ไม่สามารถโหลดข้อมูลการโอนวัสดุระหว่างคลังได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
-} else {
+} elseif ($id > 0) {
     try {
         $transfer = transferGet($id);
     } catch (PDOException $e) {
@@ -325,6 +348,16 @@ if ($id <= 0) {
 
     if ($loadError === null && $transfer === null) {
         http_response_code(404);
+    } elseif ($transfer !== null && !$isGlobalWh) {
+        $isOwnTrn = ($userId !== null && (int)($transfer['created_by'] ?? 0) === $userId);
+        $canViewTrn = $isOwnTrn
+            || canOnWarehouse('inventory.material.view|inventory.requisition.issue', (int)$transfer['from_warehouse_id'], $userId)
+            || canOnWarehouse('inventory.material.view|inventory.requisition.issue', (int)$transfer['to_warehouse_id'], $userId);
+        if (!$canViewTrn) {
+            http_response_code(403);
+            $forbidden = true;
+            $transfer  = null;
+        }
     }
 
     if ($transfer !== null) {
@@ -432,6 +465,15 @@ include __DIR__ . '/../../../src/header.php';
     <?php if ($error !== null): echo renderFlash('bad', $error); endif; ?>
     <?php if ($loadError !== null): echo renderFlash('bad', $loadError); endif; ?>
 
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายให้เข้าถึงคลังวัสดุใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php else: ?>
     <!-- ============= ฟอร์มสร้างใบโอนวัสดุระหว่างคลัง ============= -->
     <details id="trnCreateDetails" class="fl-box" <?php echo ($error !== null || isset($_GET['new']) || empty($transfersList)) ? 'open' : ''; ?>>
         <summary class="fl-box-head pm-details-summary">
@@ -690,8 +732,10 @@ include __DIR__ . '/../../../src/header.php';
             </table>
         </div>
     </section>
+    <?php endif; ?>
 </div>
 
+<?php if (!$noWarehouseAccess): ?>
 <script>
 (function () {
     var MATERIALS = <?php echo json_encode($materialsJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
@@ -1157,6 +1201,7 @@ include __DIR__ . '/../../../src/header.php';
     });
 })();
 </script>
+<?php endif; ?>
 
 <?php else: ?>
 <!-- =====================================================================
@@ -1192,7 +1237,15 @@ include __DIR__ . '/../../../src/header.php';
     <?php if ($successMsg !== null): echo renderFlash('ok', $successMsg); endif; ?>
     <?php if ($error !== null): echo renderFlash('bad', $error); endif; ?>
 
-    <?php if ($loadError !== null): ?>
+    <?php if ($forbidden): ?>
+        <section class="fl-box">
+            <div class="fl-empty">
+                <i class="fa-solid fa-lock"></i>
+                <b>ไม่มีสิทธิ์ดูเอกสาร</b>
+                <p>คุณไม่มีสิทธิ์เข้าถึงใบโอนวัสดุระหว่างคลังฉบับนี้</p>
+            </div>
+        </section>
+    <?php elseif ($loadError !== null): ?>
         <section class="fl-box"><div class="fl-empty"><i class="fa-solid fa-circle-exclamation"></i><p><?php echo h($loadError); ?></p></div></section>
     <?php elseif ($transfer === null): ?>
         <section class="fl-box">

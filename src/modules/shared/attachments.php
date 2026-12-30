@@ -592,12 +592,15 @@ function removeAttachment(int $id, ?int $userId = null): bool
 /**
  * ผู้ใช้คนนี้ดาวน์โหลดไฟล์แนบแถวนี้ได้หรือไม่
  *
- * ตรวจสิทธิ์ตาม entity_type จริงของไฟล์แนบ พร้อม fallback สำหรับผู้อัปโหลดเองและผู้ดูแลระบบ
- * (system.settings.manage) — ค่าเริ่มต้นสำหรับ entity_type ที่ไม่รู้จักคือปฏิเสธ (เฉพาะผู้อัปโหลด/แอดมิน)
+ * ตรวจสิทธิ์ตาม entity_type จริงของไฟล์แนบ พร้อมตรวจความเป็นเจ้าของ/สิทธิ์ประจำคลังเพื่อป้องกัน IDOR
+ * (repair ตรวจ user_id ของใบแจ้งซ่อม, stock_* ตรวจ canOnWarehouse() บน warehouse_id ของเอกสาร,
+ * asset_loan จำกัดเฉพาะผู้จัดการครุภัณฑ์) — ผู้อัปโหลดเองและผู้ดูแลระบบตั้งค่าดาวน์โหลดได้เสมอ
  * ไฟล์ที่ถูก soft delete แล้วจะถูกปฏิเสธเสมอไม่ว่าจะเป็นใครก็ตาม
  */
 function canDownloadAttachment(array $attachment, ?int $userId = null): bool
 {
+    global $pdo;
+
     $userId = $userId ?? (isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0);
     if ($userId <= 0) {
         return false;
@@ -617,25 +620,89 @@ function canDownloadAttachment(array $attachment, ?int $userId = null): bool
         return true;
     }
 
-    // ตรวจสิทธิ์ตาม entity_type ของไฟล์แนบ
     $entityType = (string)($attachment['entity_type'] ?? '');
+    $entityId   = (int)($attachment['entity_id'] ?? 0);
+
+    // 1. งานซ่อม (repair): ผู้จัดการงานซ่อมดูได้ทุกใบ ส่วนผู้ใช้ทั่วไปดูได้เฉพาะใบแจ้งซ่อมของตนเองเท่านั้น
+    if ($entityType === 'repair') {
+        if (can('repair.repair.manage', $userId)) {
+            return true;
+        }
+        if ($entityId <= 0 || !isset($pdo) || !($pdo instanceof PDO)) {
+            return false;
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT user_id FROM `repairs` WHERE id = ? LIMIT 1");
+            $stmt->execute([$entityId]);
+            $ownerId = $stmt->fetchColumn();
+            return $ownerId !== false && $ownerId !== null && (int)$ownerId === $userId;
+        } catch (PDOException $e) {
+            error_log('canDownloadAttachment(repair) failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    // 2. เอกสารคลังวัสดุ (stock_*): บังคับตรวจ canOnWarehouse('inventory.material.view', warehouse_id)
+    static $stockWarehouseTables = [
+        'stock_receipt'  => 'stock_receipts',
+        'stock_disposal' => 'stock_disposals',
+        'stock_loan'     => 'stock_loans',
+        'stock_count'    => 'stock_counts',
+        'stock_return'   => 'stock_returns',
+    ];
+    if (isset($stockWarehouseTables[$entityType])) {
+        if ($entityId <= 0 || !isset($pdo) || !($pdo instanceof PDO)) {
+            return false;
+        }
+        $table = $stockWarehouseTables[$entityType];
+        try {
+            $stmt = $pdo->prepare("SELECT warehouse_id FROM `{$table}` WHERE id = ? LIMIT 1");
+            $stmt->execute([$entityId]);
+            $whId = $stmt->fetchColumn();
+            if ($whId === false || $whId === null || (int)$whId <= 0) {
+                return false;
+            }
+            return canOnWarehouse('inventory.material.view', (int)$whId, $userId);
+        } catch (PDOException $e) {
+            error_log("canDownloadAttachment({$entityType}) failed: " . $e->getMessage());
+            return false;
+        }
+    }
+    if ($entityType === 'stock_transfer') {
+        if ($entityId <= 0 || !isset($pdo) || !($pdo instanceof PDO)) {
+            return false;
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT from_warehouse_id, to_warehouse_id FROM `stock_transfers` WHERE id = ? LIMIT 1");
+            $stmt->execute([$entityId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) {
+                return false;
+            }
+            $fromWh = (int)($row['from_warehouse_id'] ?? 0);
+            $toWh   = (int)($row['to_warehouse_id'] ?? 0);
+            return ($fromWh > 0 && canOnWarehouse('inventory.material.view', $fromWh, $userId))
+                || ($toWh > 0 && canOnWarehouse('inventory.material.view', $toWh, $userId));
+        } catch (PDOException $e) {
+            error_log('canDownloadAttachment(stock_transfer) failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    // 3. ตรวจสิทธิ์ตาม entity_type อื่น ๆ
     static $entityPermMap = [
-        'stock_receipt'          => 'inventory.material.view',
-        'stock_disposal'         => 'inventory.material.view|inventory.material.manage',
-        'stock_loan'             => 'inventory.material.view|inventory.material.manage',
         'audit_checklist_result' => 'report.audit.view|report.audit.manage',
         'procurement_request'    => 'procurement.request.create|procurement.request.approve|procurement.plan.view',
-        'contract'               => 'contract.contract.manage|contract.inspection.perform|contract.guarantee.manage|contract.disbursement.submit',
-        'inspection'             => 'contract.inspection.perform|contract.contract.manage',
+        'contract'               => 'contract.contract.view|contract.contract.manage|contract.inspection.perform|contract.guarantee.manage|contract.disbursement.submit',
+        'inspection'             => 'contract.inspection.perform|contract.contract.view|contract.contract.manage',
         'org_signatories'        => 'system.settings.manage|document.generate|document.template.manage',
-        'repair'                 => 'repair.repair.view_own|repair.repair.create|repair.repair.manage',
         'pm_log'                 => 'repair.repair.manage|asset.asset.view|asset.asset.manage',
         'asset'                  => 'asset.asset.view|asset.asset.manage|repair.repair.create',
         'asset_calibration'      => 'asset.asset.view|asset.asset.manage|repair.repair.manage',
         'asset_disposal'         => 'asset.asset.view|asset.asset.manage|asset.disposal.approve',
         'asset_count'            => 'asset.asset.view|asset.count.manage',
         'asset_transfer'         => 'asset.asset.view|asset.asset.manage',
-        'asset_loan'             => 'asset.asset.view|asset.asset.manage|repair.repair.manage',
+        'asset_loan'             => 'asset.asset.manage',
         'service_contract'       => 'asset.asset.view|asset.asset.manage|contract.contract.manage|repair.repair.manage',
         'vehicle_trip'           => 'asset.asset.view|asset.asset.manage|repair.repair.create|repair.repair.manage',
     ];

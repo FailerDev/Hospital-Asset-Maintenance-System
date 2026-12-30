@@ -96,16 +96,57 @@ $flashErr = $_SESSION['inv_hub_err'] ?? null;
 unset($_SESSION['inv_hub_ok'], $_SESSION['inv_hub_err']);
 
 $allowedWarehouses = userAllowedWarehouses($userId, 'inventory.material.view');
-if (empty($allowedWarehouses)) {
-    $allowedWarehouses = warehouseList(['active_only' => true]);
+$isGlobalWhUser    = hasGlobalWarehouseAccess($userId);
+
+// Strict RBAC routing for non-global users:
+// - Exactly 1 allowed warehouse -> redirect straight into its dedicated workspace
+// - 0 allowed warehouses -> render clean empty/no-access state without querying or leaking any warehouse data
+if (!$isGlobalWhUser) {
+    if (count($allowedWarehouses) === 1) {
+        header('Location: ' . publicUrl('pm/inventory/warehouse.php?id=' . (int)$allowedWarehouses[0]['id']));
+        exit;
+    }
+    if (count($allowedWarehouses) === 0) {
+        include __DIR__ . '/../../../src/header.php';
+        ?>
+        <div class="pm-th max-w-2xl mx-auto py-8">
+            <section class="fl-box" style="border-radius: 20px; border-left: 4px solid var(--warn-soft-ink);">
+                <div class="fl-box-body py-10 px-6 text-center space-y-4">
+                    <div class="fl-tile fl-tone-warn mx-auto" style="width: 56px; height: 56px; font-size: 22px;">
+                        <i class="fa-solid fa-warehouse" aria-hidden="true"></i>
+                    </div>
+                    <div class="space-y-1.5">
+                        <h1 class="text-lg font-bold fl-t-strong">ยังไม่ได้รับมอบสิทธิ์เข้าถึงคลังวัสดุใด ๆ</h1>
+                        <p class="text-sm fl-t-sub max-w-md mx-auto">
+                            ยังไม่ได้รับมอบสิทธิ์เข้าถึงคลังวัสดุใด ๆ กรุณาติดต่อผู้ดูแลระบบหรือหัวหน้าพัสดุ
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
+                        <?php if (can('inventory.requisition.create')): ?>
+                            <a href="<?php echo h(publicUrl('pm/inventory/requisition.php')); ?>" class="cc-btn cc-btn-primary">
+                                <i class="fa-solid fa-file-export"></i> สร้างใบขอเบิกวัสดุ
+                            </a>
+                        <?php endif; ?>
+                        <a href="<?php echo h(publicUrl('pm/index.php')); ?>" class="cc-btn cc-btn-ghost">
+                            <i class="fa-solid fa-house"></i> กลับหน้าหลักระบบพัสดุ
+                        </a>
+                    </div>
+                </div>
+            </section>
+        </div>
+        <?php
+        include __DIR__ . '/../../../src/footer.php';
+        exit;
+    }
 }
+
 $allowedIdsMap = [];
 foreach ($allowedWarehouses as $aw) {
     $allowedIdsMap[(int)$aw['id']] = true;
 }
 
 // ถ้าผู้ใช้เลือกคลังที่ตนเองไม่มีสิทธิ์ดู ให้ตกกลับไปคลังเริ่มต้นของตน
-if ($selectedWhId !== null && !isset($allowedIdsMap[$selectedWhId]) && !hasGlobalWarehouseAccess($userId)) {
+if ($selectedWhId !== null && !isset($allowedIdsMap[$selectedWhId]) && !$isGlobalWhUser) {
     $selectedWhId = defaultWarehouseIdForUser($userId);
     setActiveWarehouse($selectedWhId);
 }
@@ -920,6 +961,9 @@ a.inv-ops-item:hover .inv-ne-arrow {
             <?php endif; ?>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
+            <a href="<?php echo h(publicUrl('pm/inventory/warehouse.php?id=' . (int)$selectedWarehouse['id'])); ?>" class="cc-btn cc-btn-primary cc-btn-sm">
+                <i class="fa-solid fa-door-open"></i> เปิดพื้นที่ทำงานคลังนี้
+            </a>
             <?php if ((int)$selectedWarehouse['require_lot_no'] === 1): ?>
                 <span class="fl-status fl-tone-info"><i class="fa-solid fa-barcode"></i> บังคับเลขล็อต</span>
             <?php endif; ?>
@@ -1802,6 +1846,7 @@ function hubOpenQcModal(btn, defaultDecision) {
 (function () {
     var rawWarehouses = <?php echo json_encode($whBentoJs, JSON_UNESCAPED_UNICODE); ?>;
     var baseHubUrl    = <?php echo json_encode(publicUrl('pm/inventory/index'), JSON_UNESCAPED_UNICODE); ?>;
+    var baseWhUrl     = <?php echo json_encode(publicUrl('pm/inventory/warehouse.php'), JSON_UNESCAPED_UNICODE); ?>;
     var selectedWhId  = <?php echo $selectedWhId !== null ? (int)$selectedWhId : 'null'; ?>;
     if (!rawWarehouses.length) return;
 
@@ -1933,11 +1978,8 @@ function hubOpenQcModal(btn, defaultDecision) {
         }
     }
 
-    function buildSwitchUrl(item) {
-        if (selectedWhId && selectedWhId === item.id) {
-            return baseHubUrl + '?switch_wh=all';
-        }
-        return baseHubUrl + '?switch_wh=' + encodeURIComponent(item.id);
+    function buildWarehouseUrl(item) {
+        return baseWhUrl + '?id=' + encodeURIComponent(item.id);
     }
 
     function describeWhStatus(item) {
@@ -1971,7 +2013,7 @@ function hubOpenQcModal(btn, defaultDecision) {
                 ? item.sku_count.toLocaleString()
                 : (activeMetric === 'alert_count' ? item.alert_count.toLocaleString() : fmtCompactMoney(item.stock_value));
 
-            return '<a href="' + escHtml(buildSwitchUrl(item)) + '" class="inv-wh-row' + (isAct ? ' is-active' : '') + '" data-wh-id="' + item.id + '" title="' + escHtml(item.code + ' — ' + item.name + ' (' + item.profile_label + ')') + '">'
+            return '<a href="' + escHtml(buildWarehouseUrl(item)) + '" class="inv-wh-row' + (isAct ? ' is-active' : '') + '" data-wh-id="' + item.id + '" title="' + escHtml(item.code + ' — ' + item.name + ' (' + item.profile_label + ')') + '">'
                 + '<div class="flex items-center gap-2.5 min-w-0">'
                 +   '<span class="inv-wh-icon" aria-hidden="true"><i class="' + escHtml(item.icon) + '"></i></span>'
                 +   '<div class="min-w-0">'
@@ -2211,7 +2253,7 @@ function hubOpenQcModal(btn, defaultDecision) {
                     if (!elements.length) return;
                     var item = visibleItems[elements[0].index];
                     if (item) {
-                        window.location.href = buildSwitchUrl(item);
+                        window.location.href = buildWarehouseUrl(item);
                     }
                 },
                 plugins: {
@@ -2241,7 +2283,7 @@ function hubOpenQcModal(btn, defaultDecision) {
                             footer: function (ctx) {
                                 var it = visibleItems[ctx[0].dataIndex];
                                 if (!it) return '';
-                                return (selectedWhId === it.id) ? 'คลิกเพื่อกลับไปดูภาพรวมทุกคลัง' : 'คลิกแท่งกราฟเพื่อเจาะลึกคลังนี้';
+                                return 'คลิกแท่งกราฟเพื่อเข้าพื้นที่ทำงานคลังนี้';
                             }
                         }
                     }

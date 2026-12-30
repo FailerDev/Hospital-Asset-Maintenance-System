@@ -52,12 +52,13 @@ if ($rawInput !== '' && preg_match('/^https?:\/\//i', $rawInput)) {
     }
 }
 
-$resolvedAsset    = null;
-$resolvedCoverage = null;
-$resolvedDupRep   = null;
-$resolvedFacility = null;
-$notFound         = false;
-$deptMismatchWarn = false;
+$resolvedAsset          = null;
+$resolvedCoverage       = null;
+$resolvedDupRep         = null;
+$resolvedFacility       = null;
+$notFound               = false;
+$deptMismatchWarn       = false;
+$maskSensitiveAssetMeta = false;
 
 if ($directLoc !== '') {
     $resolvedFacility = facilityLocationGetByCodeOrToken($directLoc);
@@ -100,11 +101,20 @@ if ($directLoc !== '') {
         }
         $found = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($found) {
-            $resolvedAsset    = $found;
-            $resolvedCoverage = checkAssetWarrantyAndMaCoverage((int)$found['id']);
-            $resolvedDupRep   = findActiveDuplicateRepair((int)$found['id']);
+            $resolvedAsset = $found;
             if (!$canRepMgr && $deptId > 0 && !empty($found['department_id']) && (int)$found['department_id'] !== $deptId) {
                 $deptMismatchWarn = true;
+            }
+            // ผู้ใช้ที่ไม่มีทั้ง asset.asset.view และ repair.repair.manage และสแกนครุภัณฑ์นอกหน่วยงานตน
+            // ให้ซ่อนข้อมูลเชิงลึก (ราคา, สัญญา MA/ประกัน, สอบเทียบ, รายละเอียดใบแจ้งซ่อมค้าง)
+            $maskSensitiveAssetMeta = !$canRepMgr && !$canAssetView && (
+                $deptId <= 0 || empty($found['department_id']) || (int)$found['department_id'] !== $deptId
+            );
+            if ($maskSensitiveAssetMeta) {
+                unset($resolvedAsset['price'], $resolvedAsset['calibration_date'], $resolvedAsset['next_calibration'], $resolvedAsset['cal_days_left']);
+            } else {
+                $resolvedCoverage = checkAssetWarrantyAndMaCoverage((int)$found['id']);
+                $resolvedDupRep   = findActiveDuplicateRepair((int)$found['id']);
             }
             // หากระบุ ?go=repair และครุภัณฑ์พร้อมแจ้งซ่อมทันที
             if (($_GET['go'] ?? '') === 'repair' && $found['status'] !== 'จำหน่าย' && !$deptMismatchWarn) {
@@ -241,6 +251,7 @@ include __DIR__ . '/../src/header.php';
                     <dt>หน่วยงานผู้ดูแล</dt>
                     <dd><?php echo scanEsc($resolvedAsset['department_name'] ?: '-'); ?></dd>
                 </div>
+                <?php if (!$maskSensitiveAssetMeta): ?>
                 <div>
                     <dt>สถานที่ติดตั้ง</dt>
                     <dd><?php echo scanEsc($resolvedAsset['location'] ?: '-'); ?></dd>
@@ -253,8 +264,17 @@ include __DIR__ . '/../src/header.php';
                     <dt>ระดับความเสี่ยง</dt>
                     <dd><?php echo scanEsc((string)($resolvedAsset['risk_level'] ?? 'ทั่วไป')); ?></dd>
                 </div>
+                <?php endif; ?>
             </dl>
 
+            <?php if ($maskSensitiveAssetMeta): ?>
+            <div class="flex flex-wrap gap-2">
+                <span class="fl-status fl-tone-neutral">
+                    <i class="fa-solid fa-eye-slash"></i>
+                    ซ่อนข้อมูลราคา ประกัน/สัญญา MA และประวัติแจ้งซ่อม (ครุภัณฑ์นอกหน่วยงานของคุณ)
+                </span>
+            </div>
+            <?php else: ?>
             <!-- Warranty & Calibration Badges -->
             <div class="flex flex-wrap gap-2">
                 <?php if (!empty($resolvedCoverage['is_covered'])): ?>
@@ -284,6 +304,7 @@ include __DIR__ . '/../src/header.php';
 
             <?php if ($resolvedDupRep !== null): ?>
                 <?php echo renderFlash('warn', 'ครุภัณฑ์นี้มีใบแจ้งซ่อมเปิดค้างอยู่แล้ว (' . ($resolvedDupRep['doc_no'] ?: ('#R' . $resolvedDupRep['id'])) . ' · สถานะ: ' . $resolvedDupRep['status'] . ' · อาการ: ' . $resolvedDupRep['problem_description'] . ')'); ?>
+            <?php endif; ?>
             <?php endif; ?>
 
             <?php if ($deptMismatchWarn): ?>

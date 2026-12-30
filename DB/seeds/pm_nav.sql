@@ -236,6 +236,7 @@ UPDATE `nav_items` SET `permission_code` = 'asset.asset.view|asset.depreciation.
 UPDATE `nav_items` SET `permission_code` = 'asset.asset.manage|asset.disposal.approve' WHERE `id` = 23 AND `url` = 'pm/asset/disposal.php';
 UPDATE `nav_items` SET `permission_code` = 'procurement.plan.view|procurement.plan.approve' WHERE `id` = 31 AND `url` = 'pm/procurement/plan.php';
 UPDATE `nav_items` SET `permission_code` = 'procurement.request.create|procurement.request.approve' WHERE `id` = 32 AND `url` = 'pm/procurement/request.php';
+UPDATE `nav_items` SET `permission_code` = 'contract.contract.view|contract.contract.manage' WHERE `id` = 41 AND `url` = 'pm/contract/contract.php';
 UPDATE `nav_items` SET `permission_code` = 'report.audit.view|report.audit.manage' WHERE `id` = 53 AND `url` = 'pm/report/audit.php';
 
 -- ===== Multi-Warehouse Upgrade: โอนวัสดุระหว่างคลัง & ตั้งค่าคลังและสิทธิ์ประจำคลัง =====

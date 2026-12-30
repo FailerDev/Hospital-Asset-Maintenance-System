@@ -1,8 +1,10 @@
 <?php
 $pageTitle = "จัดการผู้ใช้";
 require_once __DIR__ . '/../src/init.php';
+require_once __DIR__ . '/../src/modules/shared/rbac_admin.php';
+require_once __DIR__ . '/../src/modules/inventory/warehouses.php';
 
-if (!isLoggedIn() || !isAdmin()) {
+if (!isLoggedIn() || (!can('system.user.manage') && !isAdmin())) {
     $_SESSION['error'] = "คุณไม่มีสิทธิ์เข้าถึงหน้านี้";
     header("Location: index");
     exit;
@@ -18,6 +20,35 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $departments = getActiveDepartments();
 
+$overrideCountsByUser = [];
+try {
+    $ovStmt = $pdo->query(
+        "SELECT user_id,
+                SUM(CASE WHEN effect = 'allow' THEN 1 ELSE 0 END) AS allow_cnt,
+                SUM(CASE WHEN effect = 'deny' THEN 1 ELSE 0 END) AS deny_cnt
+         FROM `user_permissions`
+         GROUP BY user_id"
+    );
+    foreach ($ovStmt->fetchAll(PDO::FETCH_ASSOC) as $ovr) {
+        $overrideCountsByUser[(int)$ovr['user_id']] = [
+            'allow' => (int)$ovr['allow_cnt'],
+            'deny'  => (int)$ovr['deny_cnt'],
+        ];
+    }
+} catch (Throwable $e) {
+    $overrideCountsByUser = [];
+}
+
+$warehouseCountsByUser = [];
+try {
+    $whStmt = $pdo->query("SELECT user_id, COUNT(*) AS cnt FROM `user_warehouses` GROUP BY user_id");
+    foreach ($whStmt->fetchAll(PDO::FETCH_ASSOC) as $whr) {
+        $warehouseCountsByUser[(int)$whr['user_id']] = (int)$whr['cnt'];
+    }
+} catch (Throwable $e) {
+    $warehouseCountsByUser = [];
+}
+
 $stats = [
     'total'    => count($users),
     'active'   => count(array_filter($users, fn($u) => $u['status'] === 'active')),
@@ -25,6 +56,170 @@ $stats = [
     'inactive' => count(array_filter($users, fn($u) => $u['status'] === 'inactive')),
 ];
 ?>
+<style>
+    .uam-dialog {
+        width: min(960px, calc(100vw - 24px));
+        max-width: 960px;
+        max-height: calc(100vh - 32px);
+        padding: 0;
+        border: 1px solid var(--card-border);
+        border-radius: 18px;
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: var(--shadow-hover);
+        overflow: hidden;
+    }
+    .uam-dialog::backdrop {
+        background: rgba(15, 23, 42, 0.55);
+        backdrop-filter: blur(2px);
+    }
+    .uam-shell {
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100vh - 32px);
+    }
+    .uam-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 22px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+    }
+    .uam-tabs-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 10px 22px;
+        border-bottom: 1px solid var(--border);
+        background: var(--sunken);
+    }
+    .uam-tab-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--ink-subtle);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.14s ease;
+    }
+    .uam-tab-btn:hover {
+        background: var(--surface);
+        color: var(--ink-strong);
+    }
+    .uam-tab-btn.is-active {
+        background: var(--surface);
+        color: var(--from);
+        border-color: var(--card-border);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+    .uam-body {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 20px 22px;
+        background: var(--surface);
+    }
+    .uam-foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 22px;
+        border-top: 1px solid var(--border);
+        background: var(--sunken);
+    }
+    .uam-panel { display: none; }
+    .uam-panel.is-active { display: block; }
+    .uam-role-grid {
+        display: grid;
+        grid-template-columns: repeat(1, minmax(0, 1fr));
+        gap: 10px;
+    }
+    @media (min-width: 640px) {
+        .uam-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .uam-role-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        border: 1.5px solid var(--border);
+        background: var(--surface);
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .uam-role-card:hover { background: var(--sunken); }
+    .uam-role-card.is-checked {
+        border-color: var(--from);
+        background: color-mix(in srgb, var(--from) 7%, var(--surface));
+    }
+    .uam-mod-box {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 14px;
+        background: var(--surface);
+    }
+    .uam-mod-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 14px;
+        background: var(--sunken);
+        border-bottom: 1px solid var(--border);
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--ink-strong);
+    }
+    .uam-perm-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+        font-size: 13px;
+    }
+    .uam-perm-row:last-child { border-bottom: 0; }
+    .uam-perm-row.is-allow { background: color-mix(in srgb, var(--ok-soft-bg) 45%, var(--surface)); }
+    .uam-perm-row.is-deny  { background: color-mix(in srgb, var(--danger-soft-bg) 45%, var(--surface)); }
+    .uam-wh-card {
+        border: 1.5px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin-bottom: 12px;
+        background: var(--surface);
+    }
+    .uam-wh-card.is-enabled {
+        border-color: var(--from);
+        background: color-mix(in srgb, var(--from) 5%, var(--surface));
+    }
+    .uam-wh-flags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
+        font-size: 12.5px;
+    }
+    .uam-loading {
+        padding: 48px 16px;
+        text-align: center;
+        color: var(--ink-subtle);
+        font-size: 14px;
+    }
+</style>
 
 <div class="space-y-6 max-w-7xl mx-auto">
     <?php echo renderBreadcrumb([
@@ -38,6 +233,9 @@ $stats = [
             <p class="text-sm fl-t-sub mt-0.5">อนุมัติผู้ใช้ใหม่ จัดการสิทธิ์ แผนก 2FA และสถานะการใช้งาน</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            <a href="roles.php" class="cc-btn cc-btn-ghost">
+                <i class="fa-solid fa-user-shield text-xs"></i> จัดการบทบาทและสิทธิ์
+            </a>
             <button type="button" onclick="createUser()" class="cc-btn cc-btn-primary">
                 <i class="fa-solid fa-user-plus text-xs"></i> เพิ่มผู้ใช้
             </button>
@@ -169,6 +367,23 @@ $stats = [
                                 <i class="fa-solid <?php echo $style[1]; ?> text-[10px]"></i> <?php echo htmlspecialchars($roleNames[$rc] ?? $rc, ENT_QUOTES, 'UTF-8'); ?>
                             </span>
                             <?php endforeach; ?>
+                            <?php
+                            $uOv = $overrideCountsByUser[(int)$u['id']] ?? ['allow' => 0, 'deny' => 0];
+                            $uWhCnt = $warehouseCountsByUser[(int)$u['id']] ?? 0;
+                            if ($uOv['allow'] > 0 || $uOv['deny'] > 0):
+                                $ovParts = [];
+                                if ($uOv['allow'] > 0) { $ovParts[] = '+' . $uOv['allow']; }
+                                if ($uOv['deny'] > 0)  { $ovParts[] = '-' . $uOv['deny']; }
+                            ?>
+                            <span class="fl-status <?php echo $uOv['deny'] > 0 ? 'fl-tone-warn' : 'fl-tone-info'; ?> pm-num" title="สิทธิ์เฉพาะรายบุคคล (Override)">
+                                <i class="fa-solid fa-sliders text-[10px]"></i> Override: <?php echo htmlspecialchars(implode(' / ', $ovParts), ENT_QUOTES, 'UTF-8'); ?>
+                            </span>
+                            <?php endif; ?>
+                            <?php if ($uWhCnt > 0): ?>
+                            <span class="fl-status fl-tone-ok pm-num" title="จำนวนคลังวัสดุที่ได้รับมอบสิทธิ์">
+                                <i class="fa-solid fa-warehouse text-[10px]"></i> คลัง: <?php echo (int)$uWhCnt; ?>
+                            </span>
+                            <?php endif; ?>
                             <?php if (($u['twofa_force'] ?? 'default') === 'require'): ?>
                             <span class="fl-status fl-tone-warn" title="บังคับ 2FA"><i class="fa-solid fa-shield-halved text-[10px]"></i> บังคับ 2FA</span>
                             <?php elseif (($u['twofa_force'] ?? 'default') === 'exempt'): ?>
@@ -202,6 +417,10 @@ $stats = [
                                     <i class="fa-solid fa-pen text-[10px]"></i> แก้ไข
                                 </button>
                                 <?php if ($isSelf): ?>
+                                    <button type="button" onclick="openUserAccessModal(<?php echo (int)$u['id']; ?>, <?php echo htmlspecialchars(json_encode((string)$u['fullname'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>)"
+                                            class="cc-btn cc-btn-ghost cc-btn-sm">
+                                        <i class="fa-solid fa-user-gear text-[10px]"></i> สิทธิ์
+                                    </button>
                                     <span class="text-xs fl-t-sub italic px-1" style="align-self:center;">— บัญชีของคุณ —</span>
                                 <?php else: ?>
                                     <?php if ($u['status'] === 'pending'): ?>
@@ -220,7 +439,7 @@ $stats = [
                                             class="cc-btn cc-btn-ghost cc-btn-sm">
                                         <i class="fa-solid fa-sitemap text-[10px]"></i> แผนก
                                     </button>
-                                    <button type="button" onclick="updateUserRole(<?php echo (int)$u['id']; ?>, '<?php echo htmlspecialchars($userRoles[0], ENT_QUOTES, 'UTF-8'); ?>', <?php echo htmlspecialchars(json_encode((string)$u['fullname'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>)"
+                                    <button type="button" onclick="openUserAccessModal(<?php echo (int)$u['id']; ?>, <?php echo htmlspecialchars(json_encode((string)$u['fullname'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>)"
                                             class="cc-btn cc-btn-ghost cc-btn-sm">
                                         <i class="fa-solid fa-user-gear text-[10px]"></i> สิทธิ์
                                     </button>
@@ -277,6 +496,23 @@ $stats = [
                             <i class="fa-solid <?php echo $style[1]; ?> text-[9px]"></i> <?php echo htmlspecialchars($roleNames[$rc] ?? $rc, ENT_QUOTES, 'UTF-8'); ?>
                         </span>
                         <?php endforeach; ?>
+                        <?php
+                        $uOvMob = $overrideCountsByUser[(int)$u['id']] ?? ['allow' => 0, 'deny' => 0];
+                        $uWhMob = $warehouseCountsByUser[(int)$u['id']] ?? 0;
+                        if ($uOvMob['allow'] > 0 || $uOvMob['deny'] > 0):
+                            $ovMobParts = [];
+                            if ($uOvMob['allow'] > 0) { $ovMobParts[] = '+' . $uOvMob['allow']; }
+                            if ($uOvMob['deny'] > 0)  { $ovMobParts[] = '-' . $uOvMob['deny']; }
+                        ?>
+                        <span class="fl-status <?php echo $uOvMob['deny'] > 0 ? 'fl-tone-warn' : 'fl-tone-info'; ?> pm-num">
+                            <i class="fa-solid fa-sliders text-[9px]"></i> Override: <?php echo htmlspecialchars(implode(' / ', $ovMobParts), ENT_QUOTES, 'UTF-8'); ?>
+                        </span>
+                        <?php endif; ?>
+                        <?php if ($uWhMob > 0): ?>
+                        <span class="fl-status fl-tone-ok pm-num">
+                            <i class="fa-solid fa-warehouse text-[9px]"></i> คลัง: <?php echo (int)$uWhMob; ?>
+                        </span>
+                        <?php endif; ?>
                         <span class="fl-status <?php echo $sm[0]; ?>"><?php echo htmlspecialchars($sm[1], ENT_QUOTES, 'UTF-8'); ?></span>
                     </div>
                 </div>
@@ -338,7 +574,7 @@ $stats = [
                         class="cc-btn cc-btn-ghost cc-btn-sm flex-1">
                     <i class="fa-solid fa-sitemap text-[10px]"></i> แผนก
                 </button>
-                <button type="button" onclick="updateUserRole(<?php echo (int)$u['id']; ?>, '<?php echo htmlspecialchars($userRoles[0], ENT_QUOTES, 'UTF-8'); ?>', <?php echo htmlspecialchars(json_encode((string)$u['fullname'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>)"
+                <button type="button" onclick="openUserAccessModal(<?php echo (int)$u['id']; ?>, <?php echo htmlspecialchars(json_encode((string)$u['fullname'], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>)"
                         class="cc-btn cc-btn-ghost cc-btn-sm flex-1">
                     <i class="fa-solid fa-user-gear text-[10px]"></i> สิทธิ์
                 </button>
@@ -371,6 +607,106 @@ $stats = [
         <?php endif; ?>
     </div>
 </div>
+
+<!-- ============= 4-TAB UNIFIED ACCESS MANAGEMENT MODAL ============= -->
+<dialog id="userAccessModal" class="uam-dialog pm-th" aria-labelledby="uamModalTitle">
+    <div class="uam-shell">
+        <div class="uam-head">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-user-shield fl-t-brand"></i>
+                    <h3 id="uamModalTitle" class="text-base font-bold fl-t-strong truncate">จัดการสิทธิ์ผู้ใช้</h3>
+                </div>
+                <p id="uamUserSub" class="text-xs fl-t-sub mt-0.5 truncate"></p>
+            </div>
+            <button type="button" onclick="closeUserAccessModal()" class="fl-iconbtn" style="width:34px;height:34px;" aria-label="ปิด">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div class="uam-tabs-bar" role="tablist">
+            <button type="button" class="uam-tab-btn is-active" data-uam-tab="roles" onclick="uamSwitchTab('roles')">
+                <i class="fa-solid fa-id-badge"></i> บทบาท (Multi-Role)
+            </button>
+            <button type="button" class="uam-tab-btn" data-uam-tab="overrides" onclick="uamSwitchTab('overrides')">
+                <i class="fa-solid fa-sliders"></i> สิทธิ์เฉพาะรายคน (Overrides)
+            </button>
+            <button type="button" class="uam-tab-btn" data-uam-tab="warehouses" onclick="uamSwitchTab('warehouses')">
+                <i class="fa-solid fa-warehouse"></i> สิทธิ์ประจำคลังวัสดุ
+            </button>
+            <button type="button" class="uam-tab-btn" data-uam-tab="effective" onclick="uamSwitchTab('effective')">
+                <i class="fa-solid fa-shield-check"></i> สิทธิ์สุทธิ (Effective)
+            </button>
+        </div>
+
+        <div class="uam-body">
+            <div id="uamLoading" class="uam-loading">
+                <i class="fa-solid fa-circle-notch fa-spin mr-2"></i> กำลังโหลดข้อมูลสิทธิ์ผู้ใช้...
+            </div>
+            <div id="uamFeedback" style="display:none; margin-bottom:14px;"></div>
+
+            <!-- TAB 1: Multi-Role -->
+            <div id="uamPanel-roles" class="uam-panel">
+                <p class="text-xs fl-t-sub" style="margin-bottom:12px;">
+                    ผู้ใช้หนึ่งคนสามารถถือได้หลายบทบาทพร้อมกัน ระบบจะรวมสิทธิ์ทุกบทบาทและเลือกขอบเขต (Scope) ที่กว้างที่สุดให้อัตโนมัติ
+                </p>
+                <div id="uamRolesContainer" class="uam-role-grid"></div>
+                <div style="margin-top:16px; display:flex; justify-content:flex-end;">
+                    <button type="button" id="uamSaveRolesBtn" onclick="uamSaveRoles()" class="cc-btn cc-btn-primary">
+                        <i class="fa-solid fa-floppy-disk"></i> บันทึกบทบาท (Multi-Role)
+                    </button>
+                </div>
+            </div>
+
+            <!-- TAB 2: User Permission Overrides -->
+            <div id="uamPanel-overrides" class="uam-panel">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+                    <input type="search" id="uamOvSearch" class="cc-input" style="flex:1 1 260px; max-width:420px;"
+                           placeholder="ค้นหาสิทธิ์หรือโมดูล (เช่น คลัง, อนุมัติ, inventory)..." oninput="uamFilterOverrides()">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="text-xs fl-t-sub">ระงับสิทธิ์ (Deny) มีผลเหนือกว่าบทบาทเสมอ</span>
+                        <button type="button" id="uamSaveOvBtn" onclick="uamSaveOverrides()" class="cc-btn cc-btn-primary cc-btn-sm">
+                            <i class="fa-solid fa-floppy-disk"></i> บันทึกสิทธิ์เฉพาะรายคน
+                        </button>
+                    </div>
+                </div>
+                <div id="uamOverridesContainer"></div>
+            </div>
+
+            <!-- TAB 3: Warehouse Grants -->
+            <div id="uamPanel-warehouses" class="uam-panel">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+                    <p class="text-xs fl-t-sub" style="margin:0;">
+                        กำหนดสิทธิ์ปฏิบัติการประจำคลังวัสดุแต่ละแห่ง (ผู้ดูแลระบบและหัวหน้าพัสดุเข้าถึงทุกคลังอัตโนมัติ)
+                    </p>
+                    <button type="button" id="uamSaveWhBtn" onclick="uamSaveWarehouses()" class="cc-btn cc-btn-primary cc-btn-sm">
+                        <i class="fa-solid fa-floppy-disk"></i> บันทึกสิทธิ์ประจำคลัง
+                    </button>
+                </div>
+                <div id="uamWarehousesContainer"></div>
+            </div>
+
+            <!-- TAB 4: Effective Permissions -->
+            <div id="uamPanel-effective" class="uam-panel">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+                    <div id="uamEffSummary" class="flex flex-wrap items-center gap-2"></div>
+                    <label class="inline-flex items-center gap-2 text-xs font-semibold fl-t cursor-pointer">
+                        <input type="checkbox" id="uamEffOnlyActive" checked onchange="uamRenderEffective()" class="w-4 h-4 rounded">
+                        <span>แสดงเฉพาะสิทธิ์ที่ได้รับ / ถูกระงับ</span>
+                    </label>
+                </div>
+                <div id="uamEffectiveContainer"></div>
+            </div>
+        </div>
+
+        <div class="uam-foot">
+            <span class="text-xs fl-t-sub"><i class="fa-solid fa-circle-info"></i> การเปลี่ยนแปลงแต่ละแท็บจะอัปเดตสิทธิ์สุทธิ (Effective) ทันทีที่บันทึก</span>
+            <button type="button" onclick="closeUserAccessModal()" class="cc-btn cc-btn-ghost">
+                <i class="fa-solid fa-xmark"></i> ปิดหน้าต่าง
+            </button>
+        </div>
+    </div>
+</dialog>
 
 <script>
 (function() {
@@ -850,42 +1186,469 @@ function updateUserDepartment(userId, currentDeptId, fullname) {
     });
 }
 
-function updateUserRole(userId, currentRole, fullname) {
-    const roleOptionsHtml = ROLE_OPTIONS
-        .map(r => `<option value="${escapeHtml(r.code)}" ${r.code === currentRole ? 'selected' : ''}>${escapeHtml(r.name_th)}</option>`)
-        .join('');
+const UAM_STATE = {
+    userId: 0,
+    data: null,
+    dirty: false,
+    activeTab: 'roles',
+};
 
-    Swal.fire({
-        title: 'เปลี่ยนสิทธิ์ผู้ใช้',
-        width: 440,
-        html: `
-            <div class="fl-swal-form">
-              ${fullname ? `<div><span class="fl-swal-userpill"><i class="fa-regular fa-user"></i> ${escapeHtml(fullname)}</span></div>` : ''}
-              <div class="fl-swal-field">
-                <label class="fl-swal-label" for="ur_role">บทบาท / สิทธิ์การใช้งาน</label>
-                <select id="ur_role" class="cc-select">${roleOptionsHtml}</select>
-              </div>
-            </div>
-        `,
-        showCancelButton: true,
-        confirmButtonText: 'บันทึก',
-        cancelButtonText: 'ยกเลิก',
-        focusConfirm: false,
-        preConfirm: () => {
-            const value = document.getElementById('ur_role').value;
-            if (!value) { Swal.showValidationMessage('กรุณาเลือกสิทธิ์'); return false; }
-            if (value === currentRole) { Swal.showValidationMessage('สิทธิ์เดิมเหมือนปัจจุบัน'); return false; }
-            return value;
+const UAM_SCOPE_LABELS = {
+    all: 'ทุกหน่วยงาน (All)',
+    department: 'เฉพาะแผนก (Department)',
+    own: 'เฉพาะของตนเอง (Own)',
+};
+
+function uamShowFeedback(tone, msg) {
+    const box = document.getElementById('uamFeedback');
+    if (!box) return;
+    const cls = tone === 'ok' ? 'fl-flash fl-flash-ok' : 'fl-flash fl-flash-bad';
+    const ico = tone === 'ok' ? 'fa-circle-check' : 'fa-circle-exclamation';
+    box.innerHTML = `<div class="${cls}" style="margin-bottom:0;"><i class="fa-solid ${ico}"></i><span>${escapeHtml(msg)}</span></div>`;
+    box.style.display = 'block';
+}
+
+function uamClearFeedback() {
+    const box = document.getElementById('uamFeedback');
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+}
+
+function uamSwitchTab(tabKey) {
+    UAM_STATE.activeTab = tabKey;
+    document.querySelectorAll('.uam-tab-btn').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.uamTab === tabKey);
+    });
+    document.querySelectorAll('.uam-panel').forEach(p => {
+        p.classList.toggle('is-active', p.id === 'uamPanel-' + tabKey);
+    });
+}
+
+function closeUserAccessModal() {
+    const dlg = document.getElementById('userAccessModal');
+    if (dlg && dlg.open) { dlg.close(); }
+    if (UAM_STATE.dirty) {
+        location.reload();
+    }
+}
+
+function openUserAccessModal(userId, fullname) {
+    const dlg = document.getElementById('userAccessModal');
+    if (!dlg) return;
+    UAM_STATE.userId = Number(userId);
+    UAM_STATE.dirty = false;
+    uamClearFeedback();
+    document.getElementById('uamModalTitle').textContent = 'จัดการสิทธิ์: ' + (fullname || ('#' + userId));
+    document.getElementById('uamUserSub').textContent = 'กำลังโหลดข้อมูล...';
+    document.getElementById('uamLoading').style.display = 'block';
+    document.querySelectorAll('.uam-panel').forEach(p => p.classList.remove('is-active'));
+    if (!dlg.open) { dlg.showModal(); }
+    uamLoadUserAccess(userId, 'roles');
+}
+
+function updateUserRole(userId, currentRole, fullname) {
+    openUserAccessModal(userId, fullname);
+}
+
+function uamLoadUserAccess(userId, targetTab) {
+    const body = new URLSearchParams();
+    body.append('action', 'get_user_access');
+    body.append('user_id', String(userId));
+    body.append('csrf_token', CSRF_TOKEN);
+
+    return fetch('user_action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+    })
+    .then(r => r.json())
+    .then(res => {
+        document.getElementById('uamLoading').style.display = 'none';
+        if (!res.success) {
+            uamShowFeedback('bad', res.message || 'ไม่สามารถโหลดข้อมูลสิทธิ์ผู้ใช้ได้');
+            return;
         }
-    }).then((result) => {
-        if (result.isConfirmed && result.value) {
-            const body = new URLSearchParams();
-            body.append('action', 'update_role');
-            body.append('user_id', userId);
-            body.append('role', result.value);
-            postUserAction(body);
+        UAM_STATE.data = res;
+        const u = res.user || {};
+        document.getElementById('uamModalTitle').textContent = 'จัดการสิทธิ์: ' + (u.fullname || ('#' + userId));
+        document.getElementById('uamUserSub').textContent = '@' + (u.username || '') + (u.department ? (' · ' + u.department) : '') + (u.position ? (' · ' + u.position) : '');
+        uamRenderRoles();
+        uamRenderOverrides();
+        uamRenderWarehouses();
+        uamRenderEffective();
+        uamSwitchTab(targetTab || UAM_STATE.activeTab || 'roles');
+    })
+    .catch(() => {
+        document.getElementById('uamLoading').style.display = 'none';
+        uamShowFeedback('bad', 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+    });
+}
+
+function uamRenderRoles() {
+    const wrap = document.getElementById('uamRolesContainer');
+    const data = UAM_STATE.data;
+    if (!wrap || !data) return;
+    const assigned = new Set(data.user_roles || []);
+    wrap.innerHTML = (data.all_roles || []).map(r => {
+        const checked = assigned.has(r.code);
+        return `
+            <label class="uam-role-card ${checked ? 'is-checked' : ''}" data-role-card>
+                <input type="checkbox" class="uam-role-cb w-4 h-4 mt-0.5 rounded" value="${escapeHtml(r.code)}" ${checked ? 'checked' : ''}
+                       onchange="this.closest('[data-role-card]').classList.toggle('is-checked', this.checked)">
+                <div style="min-width:0; flex:1;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                        <strong class="text-sm fl-t-strong">${escapeHtml(r.name_th)}</strong>
+                        <span class="fl-status fl-tone-neutral font-mono text-[11px]">${escapeHtml(r.code)}</span>
+                        <span class="text-[11px] fl-t-sub pm-num">${Number(r.perm_count || 0)} สิทธิ์</span>
+                    </div>
+                    ${r.description ? `<p class="text-xs fl-t-sub" style="margin:4px 0 0;">${escapeHtml(r.description)}</p>` : ''}
+                </div>
+            </label>
+        `;
+    }).join('');
+}
+
+function uamSaveRoles() {
+    const checked = Array.from(document.querySelectorAll('.uam-role-cb:checked')).map(cb => cb.value);
+    if (checked.length === 0) {
+        uamShowFeedback('bad', 'กรุณาเลือกอย่างน้อย 1 บทบาทให้ผู้ใช้');
+        return;
+    }
+    const btn = document.getElementById('uamSaveRolesBtn');
+    if (btn) btn.disabled = true;
+    uamClearFeedback();
+
+    const body = new URLSearchParams();
+    body.append('action', 'update_roles');
+    body.append('user_id', String(UAM_STATE.userId));
+    body.append('roles', JSON.stringify(checked));
+    body.append('csrf_token', CSRF_TOKEN);
+
+    fetch('user_action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (btn) btn.disabled = false;
+        if (!res.success) {
+            uamShowFeedback('bad', res.message || 'บันทึกบทบาทไม่สำเร็จ');
+            return;
+        }
+        UAM_STATE.dirty = true;
+        uamShowFeedback('ok', res.message || 'บันทึกบทบาทเรียบร้อยแล้ว');
+        uamLoadUserAccess(UAM_STATE.userId, 'roles');
+    })
+    .catch(() => {
+        if (btn) btn.disabled = false;
+        uamShowFeedback('bad', 'เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    });
+}
+
+function uamRenderOverrides() {
+    const wrap = document.getElementById('uamOverridesContainer');
+    const data = UAM_STATE.data;
+    if (!wrap || !data) return;
+
+    const html = (data.modules || []).map(mod => {
+        const rows = (mod.permissions || []).map(p => {
+            const ov = p.override || null;
+            const effect = ov ? ov.effect : 'inherit';
+            const scope = ov ? ov.scope : (p.role_scope || 'all');
+            const rowCls = effect === 'allow' ? 'is-allow' : (effect === 'deny' ? 'is-deny' : '');
+            const roleHint = (p.role_sources && p.role_sources.length > 0)
+                ? `จากบทบาท (${escapeHtml(UAM_SCOPE_LABELS[p.role_scope] || p.role_scope || 'all')})`
+                : 'ไม่ได้รับจากบทบาท';
+            const searchKey = (mod.label_th + ' ' + mod.code + ' ' + p.label_th + ' ' + p.code).toLowerCase();
+            return `
+                <div class="uam-perm-row ${rowCls}" data-ov-row data-pid="${Number(p.id)}" data-search="${escapeHtml(searchKey)}">
+                    <div style="min-width:220px; flex:1 1 260px;">
+                        <div class="font-semibold fl-t-strong">${escapeHtml(p.label_th)}</div>
+                        <div class="text-xs fl-t-sub font-mono">${escapeHtml(p.code)} · <span class="pm-th">${roleHint}</span></div>
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                        <select class="cc-select uam-ov-effect" style="width:auto; min-width:140px; height:34px; font-size:12.5px;" onchange="uamSyncOvRow(this)">
+                            <option value="inherit" ${effect === 'inherit' ? 'selected' : ''}>ตามบทบาท</option>
+                            <option value="allow" ${effect === 'allow' ? 'selected' : ''}>อนุญาตเพิ่ม (Allow)</option>
+                            <option value="deny" ${effect === 'deny' ? 'selected' : ''}>ระงับสิทธิ์ (Deny)</option>
+                        </select>
+                        <select class="cc-select uam-ov-scope" style="width:auto; min-width:130px; height:34px; font-size:12.5px;" ${effect === 'allow' ? '' : 'disabled'}>
+                            <option value="all" ${scope === 'all' ? 'selected' : ''}>ทุกหน่วยงาน (all)</option>
+                            <option value="department" ${scope === 'department' ? 'selected' : ''}>เฉพาะแผนก (dept)</option>
+                            <option value="own" ${scope === 'own' ? 'selected' : ''}>เฉพาะของตน (own)</option>
+                        </select>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <div class="uam-mod-box" data-ov-mod>
+                <div class="uam-mod-head">
+                    <span><i class="${escapeHtml(mod.icon || 'fa-solid fa-cube')} fl-t-brand mr-1.5"></i> ${escapeHtml(mod.label_th)}</span>
+                    <span class="text-xs fl-t-sub pm-num">${(mod.permissions || []).length} รายการ</span>
+                </div>
+                <div>${rows}</div>
+            </div>
+        `;
+    }).join('');
+
+    wrap.innerHTML = html || '<div class="fl-empty"><p>ไม่พบรายการสิทธิ์ในระบบ</p></div>';
+    uamFilterOverrides();
+}
+
+function uamSyncOvRow(sel) {
+    const row = sel.closest('[data-ov-row]');
+    if (!row) return;
+    const val = sel.value;
+    row.classList.toggle('is-allow', val === 'allow');
+    row.classList.toggle('is-deny', val === 'deny');
+    const sc = row.querySelector('.uam-ov-scope');
+    if (sc) sc.disabled = (val !== 'allow');
+}
+
+function uamFilterOverrides() {
+    const q = (document.getElementById('uamOvSearch')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('[data-ov-mod]').forEach(modBox => {
+        let visible = 0;
+        modBox.querySelectorAll('[data-ov-row]').forEach(row => {
+            const match = !q || (row.dataset.search || '').includes(q);
+            row.style.display = match ? 'flex' : 'none';
+            if (match) visible++;
+        });
+        modBox.style.display = visible > 0 ? 'block' : 'none';
+    });
+}
+
+function uamSaveOverrides() {
+    const overrides = [];
+    document.querySelectorAll('[data-ov-row]').forEach(row => {
+        const eff = row.querySelector('.uam-ov-effect')?.value || 'inherit';
+        if (eff === 'allow' || eff === 'deny') {
+            overrides.push({
+                permission_id: Number(row.dataset.pid),
+                effect: eff,
+                scope: row.querySelector('.uam-ov-scope')?.value || 'all',
+            });
         }
     });
+
+    const btn = document.getElementById('uamSaveOvBtn');
+    if (btn) btn.disabled = true;
+    uamClearFeedback();
+
+    const body = new URLSearchParams();
+    body.append('action', 'save_user_overrides');
+    body.append('user_id', String(UAM_STATE.userId));
+    body.append('overrides', JSON.stringify(overrides));
+    body.append('csrf_token', CSRF_TOKEN);
+
+    fetch('user_action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (btn) btn.disabled = false;
+        if (!res.success) {
+            uamShowFeedback('bad', res.message || 'บันทึกสิทธิ์เฉพาะรายบุคคลไม่สำเร็จ');
+            return;
+        }
+        UAM_STATE.dirty = true;
+        uamShowFeedback('ok', res.message || 'บันทึกสิทธิ์เฉพาะรายบุคคลเรียบร้อยแล้ว');
+        uamLoadUserAccess(UAM_STATE.userId, 'overrides');
+    })
+    .catch(() => {
+        if (btn) btn.disabled = false;
+        uamShowFeedback('bad', 'เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    });
+}
+
+function uamRenderWarehouses() {
+    const wrap = document.getElementById('uamWarehousesContainer');
+    const data = UAM_STATE.data;
+    if (!wrap || !data) return;
+
+    const grants = data.user_warehouses || {};
+    const html = (data.all_warehouses || []).map(w => {
+        const wid = Number(w.id);
+        const g = grants[wid] || grants[String(wid)] || null;
+        const enabled = Boolean(g);
+        const level = g ? (g.access_level || 'operator') : 'operator';
+        const cRcv = g ? Number(g.can_receive) === 1 : true;
+        const cIss = g ? Number(g.can_issue) === 1 : true;
+        const cApv = g ? Number(g.can_approve) === 1 : false;
+        const cCnt = g ? Number(g.can_count) === 1 : true;
+        const cCls = g ? Number(g.can_close_period) === 1 : false;
+        const cDef = g ? Number(g.is_default) === 1 : false;
+
+        return `
+            <div class="uam-wh-card ${enabled ? 'is-enabled' : ''}" data-wh-card data-wh-id="${wid}">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                    <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+                        <input type="checkbox" class="uam-wh-enable w-4 h-4 rounded" ${enabled ? 'checked' : ''} onchange="uamToggleWhCard(this)">
+                        <i class="${escapeHtml(w.icon || 'fa-solid fa-warehouse')} fl-t-brand"></i>
+                        <span>
+                            <strong class="text-sm fl-t-strong">${escapeHtml(w.name_th)}</strong>
+                            <span class="fl-status fl-tone-neutral font-mono text-[11px] ml-1">${escapeHtml(w.code)}</span>
+                        </span>
+                    </label>
+                    <select class="cc-select uam-wh-level" style="width:auto; min-width:190px; height:34px; font-size:12.5px;" ${enabled ? '' : 'disabled'} onchange="uamSyncWhLevelPreset(this)">
+                        <option value="viewer" ${level === 'viewer' ? 'selected' : ''}>Viewer (ดูข้อมูลอย่างเดียว)</option>
+                        <option value="operator" ${level === 'operator' ? 'selected' : ''}>Operator (ปฏิบัติการคลัง)</option>
+                        <option value="approver" ${level === 'approver' ? 'selected' : ''}>Approver (ผู้อนุมัติประจำคลัง)</option>
+                        <option value="manager" ${level === 'manager' ? 'selected' : ''}>Manager (หัวหน้าคลัง)</option>
+                    </select>
+                </div>
+                <div class="uam-wh-flags" style="${enabled ? '' : 'opacity:0.45;'}">
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="uam-wh-f-rcv" ${cRcv ? 'checked' : ''} ${enabled ? '' : 'disabled'}> รับเข้า</label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="uam-wh-f-iss" ${cIss ? 'checked' : ''} ${enabled ? '' : 'disabled'}> จ่ายออก</label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="uam-wh-f-apv" ${cApv ? 'checked' : ''} ${enabled ? '' : 'disabled'}> อนุมัติ</label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="uam-wh-f-cnt" ${cCnt ? 'checked' : ''} ${enabled ? '' : 'disabled'}> ตรวจนับ</label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" class="uam-wh-f-cls" ${cCls ? 'checked' : ''} ${enabled ? '' : 'disabled'}> ปิดงวด</label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer fl-t-brand font-semibold"><input type="radio" name="uam_wh_default" class="uam-wh-f-def" value="${wid}" ${cDef ? 'checked' : ''} ${enabled ? '' : 'disabled'}> คลังเริ่มต้น</label>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    wrap.innerHTML = html || '<div class="fl-empty"><p>ไม่พบคลังวัสดุที่เปิดใช้งาน</p></div>';
+}
+
+function uamToggleWhCard(cb) {
+    const card = cb.closest('[data-wh-card]');
+    if (!card) return;
+    const on = cb.checked;
+    card.classList.toggle('is-enabled', on);
+    const flags = card.querySelector('.uam-wh-flags');
+    if (flags) flags.style.opacity = on ? '1' : '0.45';
+    card.querySelectorAll('.uam-wh-level, .uam-wh-flags input').forEach(el => {
+        el.disabled = !on;
+        if (!on && el.type === 'radio') el.checked = false;
+    });
+}
+
+function uamSyncWhLevelPreset(sel) {
+    const card = sel.closest('[data-wh-card]');
+    if (!card) return;
+    const lv = sel.value;
+    card.querySelector('.uam-wh-f-rcv').checked = (lv !== 'viewer');
+    card.querySelector('.uam-wh-f-iss').checked = (lv !== 'viewer');
+    card.querySelector('.uam-wh-f-apv').checked = (lv === 'approver' || lv === 'manager');
+    card.querySelector('.uam-wh-f-cnt').checked = (lv !== 'viewer');
+    card.querySelector('.uam-wh-f-cls').checked = (lv === 'manager');
+}
+
+function uamSaveWarehouses() {
+    const list = [];
+    document.querySelectorAll('[data-wh-card]').forEach(card => {
+        if (!card.querySelector('.uam-wh-enable')?.checked) return;
+        list.push({
+            warehouse_id: Number(card.dataset.whId),
+            access_level: card.querySelector('.uam-wh-level')?.value || 'operator',
+            can_receive: card.querySelector('.uam-wh-f-rcv')?.checked ? 1 : 0,
+            can_issue: card.querySelector('.uam-wh-f-iss')?.checked ? 1 : 0,
+            can_approve: card.querySelector('.uam-wh-f-apv')?.checked ? 1 : 0,
+            can_count: card.querySelector('.uam-wh-f-cnt')?.checked ? 1 : 0,
+            can_close_period: card.querySelector('.uam-wh-f-cls')?.checked ? 1 : 0,
+            is_default: card.querySelector('.uam-wh-f-def')?.checked ? 1 : 0,
+        });
+    });
+
+    const btn = document.getElementById('uamSaveWhBtn');
+    if (btn) btn.disabled = true;
+    uamClearFeedback();
+
+    const body = new URLSearchParams();
+    body.append('action', 'save_user_warehouses');
+    body.append('user_id', String(UAM_STATE.userId));
+    body.append('warehouses', JSON.stringify(list));
+    body.append('csrf_token', CSRF_TOKEN);
+
+    fetch('user_action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+    })
+    .then(r => r.json())
+    .then(res => {
+        if (btn) btn.disabled = false;
+        if (!res.success) {
+            uamShowFeedback('bad', res.message || 'บันทึกสิทธิ์ประจำคลังไม่สำเร็จ');
+            return;
+        }
+        UAM_STATE.dirty = true;
+        uamShowFeedback('ok', res.message || 'บันทึกสิทธิ์ประจำคลังเรียบร้อยแล้ว');
+        uamLoadUserAccess(UAM_STATE.userId, 'warehouses');
+    })
+    .catch(() => {
+        if (btn) btn.disabled = false;
+        uamShowFeedback('bad', 'เกิดข้อผิดพลาดในการเชื่อมต่อ');
+    });
+}
+
+function uamRenderEffective() {
+    const wrap = document.getElementById('uamEffectiveContainer');
+    const sumEl = document.getElementById('uamEffSummary');
+    const data = UAM_STATE.data;
+    if (!wrap || !data) return;
+
+    const onlyActive = Boolean(document.getElementById('uamEffOnlyActive')?.checked);
+    let cntRole = 0, cntAllow = 0, cntDeny = 0;
+
+    const modsHtml = (data.modules || []).map(mod => {
+        const rows = [];
+        (mod.permissions || []).forEach(p => {
+            if (p.source === 'role') cntRole++;
+            else if (p.source === 'override_allow') cntAllow++;
+            else if (p.source === 'override_deny') cntDeny++;
+
+            if (onlyActive && p.source === 'none') return;
+
+            let srcBadge = '<span class="fl-status fl-tone-neutral">ไม่มีสิทธิ์</span>';
+            if (p.source === 'role') srcBadge = '<span class="fl-status fl-tone-ok"><i class="fa-solid fa-id-badge text-[10px]"></i> จากบทบาท</span>';
+            else if (p.source === 'override_allow') srcBadge = '<span class="fl-status fl-tone-info"><i class="fa-solid fa-plus text-[10px]"></i> อนุญาตเพิ่ม</span>';
+            else if (p.source === 'override_deny') srcBadge = '<span class="fl-status fl-tone-bad"><i class="fa-solid fa-ban text-[10px]"></i> ถูกระงับ</span>';
+
+            const scopeBadge = p.effective_allowed && p.effective_scope
+                ? `<span class="fl-status fl-tone-brand">${escapeHtml(UAM_SCOPE_LABELS[p.effective_scope] || p.effective_scope)}</span>`
+                : '';
+
+            rows.push(`
+                <div class="uam-perm-row ${p.source === 'override_allow' ? 'is-allow' : (p.source === 'override_deny' ? 'is-deny' : '')}">
+                    <div style="min-width:200px; flex:1;">
+                        <div class="font-semibold fl-t-strong">${escapeHtml(p.label_th)}</div>
+                        <div class="text-xs fl-t-sub font-mono">${escapeHtml(p.code)}</div>
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                        ${scopeBadge}
+                        ${srcBadge}
+                    </div>
+                </div>
+            `);
+        });
+        if (rows.length === 0) return '';
+        return `
+            <div class="uam-mod-box">
+                <div class="uam-mod-head">
+                    <span><i class="${escapeHtml(mod.icon || 'fa-solid fa-cube')} fl-t-brand mr-1.5"></i> ${escapeHtml(mod.label_th)}</span>
+                    <span class="text-xs fl-t-sub pm-num">${rows.length} รายการ</span>
+                </div>
+                <div>${rows.join('')}</div>
+            </div>
+        `;
+    }).filter(Boolean).join('');
+
+    if (sumEl) {
+        sumEl.innerHTML = `
+            <span class="fl-status fl-tone-ok pm-num"><i class="fa-solid fa-id-badge"></i> จากบทบาท: ${cntRole}</span>
+            <span class="fl-status fl-tone-info pm-num"><i class="fa-solid fa-plus"></i> อนุญาตเพิ่ม: ${cntAllow}</span>
+            <span class="fl-status fl-tone-bad pm-num"><i class="fa-solid fa-ban"></i> ถูกระงับ: ${cntDeny}</span>
+        `;
+    }
+
+    wrap.innerHTML = modsHtml || '<div class="fl-empty"><i class="fa-solid fa-shield-halved"></i><b>ไม่มีรายการสิทธิ์ที่ตรงเงื่อนไข</b></div>';
 }
 
 function updateUser2fa(userId, currentForce, fullname) {

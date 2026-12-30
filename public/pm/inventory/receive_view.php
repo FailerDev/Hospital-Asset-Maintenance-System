@@ -94,14 +94,22 @@ $successMsg = $_SESSION['rcvv_success'] ?? null;
 $errorMsg   = $_SESSION['rcvv_error'] ?? null;
 unset($_SESSION['rcvv_success'], $_SESSION['rcvv_error']);
 
-$receipt = ($id > 0) ? receiptGet($id) : null;
+$receipt   = ($id > 0) ? receiptGet($id) : null;
+$forbidden = false;
 if ($receipt === null) {
     http_response_code(404);
+} else {
+    $docWhId = (int)($receipt['warehouse_id'] ?? 0);
+    if (!canOnWarehouse('inventory.material.view', $docWhId, $userId)) {
+        http_response_code(403);
+        $forbidden = true;
+        $receipt   = null;
+    }
 }
 
-$whId = $receipt !== null ? (int)($receipt['warehouse_id'] ?? 1) : 1;
-$canOperateWh = $receipt !== null && canOnWarehouse('inventory.receipt.create', $whId, $userId);
-$canQcWh      = $receipt !== null && canOnWarehouse('inventory.receipt.create|inventory.material.manage', $whId, $userId);
+$whId = $receipt !== null ? (int)($receipt['warehouse_id'] ?? 0) : 0;
+$canOperateWh = $receipt !== null && $whId > 0 && canOnWarehouse('inventory.receipt.create', $whId, $userId);
+$canQcWh      = $receipt !== null && $whId > 0 && canOnWarehouse('inventory.receipt.create|inventory.material.manage', $whId, $userId);
 
 $fiscalYearBe = null;
 if ($receipt !== null) {
@@ -182,7 +190,15 @@ include __DIR__ . '/../../../src/header.php';
         <div class="no-print"><?php echo renderFlash('bad', $errorMsg); ?></div>
     <?php endif; ?>
 
-    <?php if ($receipt === null): ?>
+    <?php if ($forbidden): ?>
+        <section class="fl-box">
+            <div class="fl-empty">
+                <i class="fa-solid fa-lock"></i>
+                <b>ไม่มีสิทธิ์ดูเอกสาร</b>
+                <p>คุณไม่มีสิทธิ์เข้าถึงใบรับวัสดุเข้าคลังของคลังวัสดุนี้</p>
+            </div>
+        </section>
+    <?php elseif ($receipt === null): ?>
         <section class="fl-box">
             <div class="fl-empty">
                 <i class="fa-solid fa-file-circle-question"></i>

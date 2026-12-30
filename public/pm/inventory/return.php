@@ -11,15 +11,6 @@ require_once __DIR__ . '/../../../src/modules/inventory/requisitions.php';
 require_once __DIR__ . '/../../../src/modules/inventory/returns.php';
 require_once __DIR__ . '/../../../src/modules/inventory/warehouses.php';
 
-if (isset($_GET['switch_wh'])) {
-    $sw = trim((string)$_GET['switch_wh']);
-    if ($sw === 'all' || $sw === '0') {
-        setActiveWarehouse(0);
-    } elseif (ctype_digit($sw) && (int)$sw > 0) {
-        setActiveWarehouse((int)$sw);
-    }
-}
-
 if (is_file(__DIR__ . '/_warehouse_bar.php')) {
     require_once __DIR__ . '/_warehouse_bar.php';
 }
@@ -32,6 +23,10 @@ function h(?string $s): string
 $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $id     = isset($_GET['id']) ? (int)$_GET['id'] : (isset($_POST['id']) ? (int)$_POST['id'] : 0);
 
+$isGlobalWh        = hasGlobalWarehouseAccess($userId);
+$allowedWarehouses = userAllowedWarehouses($userId, 'inventory.receipt.create');
+$noWarehouseAccess = !$isGlobalWh && empty($allowedWarehouses);
+
 $warehouses = warehouseList(['active_only' => true]);
 $warehouseById = [];
 foreach ($warehouses as $w) {
@@ -39,6 +34,9 @@ foreach ($warehouses as $w) {
 }
 
 $whFilter   = isset($_GET['wh']) ? (($_GET['wh'] === 'all' || $_GET['wh'] === '0') ? 0 : (int)$_GET['wh']) : 0;
+if ($whFilter > 0 && !canOnWarehouse('inventory.receipt.create', $whFilter, $userId)) {
+    $whFilter = 0;
+}
 $deptFilter = isset($_GET['dept']) ? (int)$_GET['dept'] : 0;
 $qSearch    = isset($_GET['q']) ? trim((string)$_GET['q']) : '';
 
@@ -153,7 +151,7 @@ $returnLines    = [];
 $hasReturnable  = false;
 $departmentName = null;
 
-if ($id <= 0) {
+if ($id <= 0 && !$noWarehouseAccess) {
     [$scopeSql, $scopeParams] = scopeFilter('inventory.receipt.create', 'department_id', 'created_by', $userId);
     try {
         $departments = getActiveDepartments();
@@ -219,11 +217,17 @@ if ($id <= 0) {
             $retFilter['warehouse_id'] = $whFilter;
         }
         $recentReturns = returnList($retFilter);
+        if (!$isGlobalWh) {
+            $recentReturns = array_values(array_filter(
+                $recentReturns,
+                fn($ret) => canOnWarehouse('inventory.receipt.create', (int)($ret['warehouse_id'] ?? 0), $userId)
+            ));
+        }
     } catch (PDOException $e) {
         error_log('return.php (load queue): ' . $e->getMessage());
         $loadError = 'ไม่สามารถโหลดรายการใบเบิกที่จ่ายแล้วได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
-} else {
+} elseif ($id > 0) {
     $requisition = requisitionGet($id);
 
     if ($requisition === null) {
@@ -308,6 +312,15 @@ include __DIR__ . '/../../../src/header.php';
         </a>
     </div>
 
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายสิทธิ์รับคืนวัสดุประจำคลังใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php else: ?>
     <!-- ============= แถบค้นหาและตัวกรองด่วน ============= -->
     <section class="fl-box">
         <div class="fl-box-body">
@@ -316,9 +329,7 @@ include __DIR__ . '/../../../src/header.php';
                     <label for="rtnFltWh" class="cc-label">คลังวัสดุ</label>
                     <select id="rtnFltWh" name="wh" class="cc-select">
                         <option value="0">ทุกคลังที่มีสิทธิ์รับคืน</option>
-                        <?php foreach ($warehouses as $w):
-                            if (!canOnWarehouse('inventory.receipt.create', (int)$w['id'], $userId)) { continue; }
-                        ?>
+                        <?php foreach ($allowedWarehouses as $w): ?>
                         <option value="<?php echo (int)$w['id']; ?>" <?php echo $whFilter === (int)$w['id'] ? 'selected' : ''; ?>>
                             <?php echo h($w['code'] . ' — ' . $w['name_th']); ?>
                         </option>
@@ -466,6 +477,7 @@ include __DIR__ . '/../../../src/header.php';
         </div>
         <?php endif; ?>
     </section>
+    <?php endif; ?>
     <?php endif; ?>
 </div>
 

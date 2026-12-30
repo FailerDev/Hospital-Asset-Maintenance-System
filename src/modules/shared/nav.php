@@ -48,7 +48,26 @@ function navTree(?int $userId = null): array
         $childrenOf[$pid][] = $r;
     }
 
-    $build = function (int $parentId) use (&$build, $childrenOf, $userId): array {
+    // เตรียมรายการคลังวัสดุที่ผู้ใช้มีสิทธิ์ สำหรับแทรกใต้กลุ่ม "คลังวัสดุ" (id=10, module='inventory', url=NULL)
+    $allowedWarehouses = [];
+    if (!function_exists('userAllowedWarehouses')) {
+        $whFile = __DIR__ . '/../inventory/warehouses.php';
+        if (is_file($whFile)) {
+            require_once $whFile;
+        }
+    }
+    if (function_exists('userAllowedWarehouses')) {
+        try {
+            $allowedWarehouses = userAllowedWarehouses($userId, 'inventory.material.view');
+        } catch (Throwable $e) {
+            $allowedWarehouses = [];
+        }
+    }
+    $canHub = function_exists('canAccessWarehouseHub')
+        ? canAccessWarehouseHub($userId)
+        : (function_exists('hasGlobalWarehouseAccess') && hasGlobalWarehouseAccess($userId));
+
+    $build = function (int $parentId) use (&$build, $childrenOf, $userId, $allowedWarehouses, $canHub): array {
         $out = [];
         foreach ($childrenOf[$parentId] ?? [] as $node) {
             if ((int)$node['is_active'] !== 1) {
@@ -61,6 +80,76 @@ function navTree(?int $userId = null): array
             }
 
             $node['children'] = $build((int)$node['id']);
+
+            // กลุ่ม "คลังวัสดุ" (id=10, module='inventory', url=NULL): แทรกเมนูรายคลังตามสิทธิ์ผู้ใช้
+            if ((int)$node['id'] === 10 && (string)$node['module'] === 'inventory' && $node['url'] === null) {
+                $children = $node['children'];
+
+                // หากผู้ใช้ไม่ใช่ global และมีคลังเดียว (เข้า Hub รวมไม่ได้) ซ่อน "หน้าแรกคลังวัสดุ" แล้วให้เห็นคลังของตนโดยตรง
+                if (!$canHub && count($allowedWarehouses) === 1) {
+                    $children = array_values(array_filter(
+                        $children,
+                        static fn($c) => (string)($c['url'] ?? '') !== 'pm/inventory/index.php'
+                    ));
+                }
+
+                if (!empty($allowedWarehouses)) {
+                    $whItems = [];
+                    foreach ($allowedWarehouses as $w) {
+                        $wid = (int)$w['id'];
+                        $whIcon = trim((string)($w['icon'] ?? ''));
+                        if ($whIcon === '' || !preg_match('/^[a-zA-Z0-9\s\-_]+$/', $whIcon)) {
+                            $whIcon = 'fa-solid fa-warehouse';
+                        }
+                        $whItems[] = [
+                            'id'              => 100000 + $wid,
+                            'parent_id'       => 10,
+                            'module'          => 'inventory',
+                            'label_th'        => (string)$w['name_th'],
+                            'icon'            => $whIcon,
+                            'url'             => 'pm/inventory/warehouse.php?id=' . $wid,
+                            'permission_code' => 'inventory.material.view',
+                            'sort_order'      => 6,
+                            'is_active'       => 1,
+                            'children'        => [],
+                        ];
+                    }
+
+                    $insertNodes = count($whItems) > 1
+                        ? [[
+                            'id'              => 100000,
+                            'parent_id'       => 10,
+                            'module'          => 'inventory',
+                            'label_th'        => 'คลังวัสดุของฉัน',
+                            'icon'            => 'fa-solid fa-warehouse',
+                            'url'             => null,
+                            'permission_code' => null,
+                            'sort_order'      => 6,
+                            'is_active'       => 1,
+                            'children'        => $whItems,
+                        ]]
+                        : $whItems;
+
+                    // แทรกต่อจาก "หน้าแรกคลังวัสดุ" (pm/inventory/index.php) ทันที หรือไว้บนสุดหากซ่อนหน้าแรกไว้
+                    $inserted = false;
+                    $merged   = [];
+                    foreach ($children as $c) {
+                        $merged[] = $c;
+                        if (!$inserted && (string)($c['url'] ?? '') === 'pm/inventory/index.php') {
+                            foreach ($insertNodes as $inNode) {
+                                $merged[] = $inNode;
+                            }
+                            $inserted = true;
+                        }
+                    }
+                    if (!$inserted) {
+                        $merged = array_merge($insertNodes, $merged);
+                    }
+                    $children = $merged;
+                }
+
+                $node['children'] = $children;
+            }
 
             // กลุ่มหัวข้อ = url และ permission_code เป็น NULL ทั้งคู่ (ตามข้อตกลงของ seed)
             $isGroup = ($node['url'] === null && $node['permission_code'] === null);
@@ -88,6 +177,39 @@ function renderNav(?int $userId = null, string $currentKey = ''): string
 }
 
 /**
+ * ตรวจว่า url ของโหนดเมนูตรงกับหน้าปัจจุบันหรือไม่
+ * รองรับทั้งการเทียบตรง (เช่น pm/inventory/materials.php) และการเทียบ URL ที่มี query string
+ * (เช่น pm/inventory/warehouse.php?id=2 กับ currentKey='pm/inventory/warehouse.php' + $_GET['id']==2)
+ */
+function _navUrlMatches(?string $nodeUrl, string $currentKey): bool
+{
+    if ($nodeUrl === null || $nodeUrl === '' || $currentKey === '') {
+        return false;
+    }
+    if ($nodeUrl === $currentKey) {
+        return true;
+    }
+    if (strpos($nodeUrl, '?') !== false && strpos($currentKey, '?') === false) {
+        [$nodePath, $nodeQuery] = explode('?', $nodeUrl, 2);
+        if ($nodePath !== $currentKey) {
+            return false;
+        }
+        $expectedParams = [];
+        parse_str($nodeQuery, $expectedParams);
+        if (empty($expectedParams)) {
+            return false;
+        }
+        foreach ($expectedParams as $k => $v) {
+            if (!isset($_GET[$k]) || (string)$_GET[$k] !== (string)$v) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
  * true ถ้าโหนดนี้เอง หรือลูกหลานระดับใดก็ตาม มี url ตรงกับหน้าปัจจุบัน — ใช้ตัดสินใจว่ากลุ่มไหน
  * ควรเปิด (ขยาย) ไว้ให้ตั้งแต่โหลดหน้าแรก แทนที่จะบังคับผู้ใช้กดขยายเองทุกครั้งที่อยู่ในหน้าลูกของ
  * กลุ่มนั้นอยู่แล้ว (ดูคอมเมนต์หัว _renderNavNodes() ว่าทำไมต้องกรองสิทธิ์ก่อนเช็คจุดนี้)
@@ -97,7 +219,7 @@ function _navNodeContainsActive(array $node, string $currentKey): bool
     if ($currentKey === '') {
         return false;
     }
-    if ($node['url'] !== null && (string)$node['url'] === $currentKey) {
+    if (_navUrlMatches($node['url'] !== null ? (string)$node['url'] : null, $currentKey)) {
         return true;
     }
     foreach ($node['children'] ?? [] as $child) {
@@ -139,8 +261,8 @@ function _renderNavNodes(array $nodes, string $currentKey, int $depth = 0): stri
             $groupCls = 'pm-nav-group' . ($depth === 0 ? ' pm-nav-top' : '') . ($hasOpen ? ' pm-nav-open' : '');
 
             $html .= '<div class="' . $groupCls . '" data-nav-id="' . (int)$node['id'] . '" data-nav-key="db-' . (int)$node['id'] . '">';
-            $html .= '<button type="button" class="pm-nav-group-label pm-nav-toggle" aria-expanded="' . ($hasOpen ? 'true' : 'false') . '" aria-controls="' . $groupId . '">';
-            $html .= '<i class="' . $icon . '"></i><span>' . $label . '</span>';
+            $html .= '<button type="button" class="pm-nav-group-label pm-nav-toggle" title="' . $label . '" aria-expanded="' . ($hasOpen ? 'true' : 'false') . '" aria-controls="' . $groupId . '">';
+            $html .= '<i class="' . $icon . '"></i><span class="fl-side-text truncate">' . $label . '</span>';
             $html .= '<i class="fa-solid fa-chevron-down pm-nav-chevron"></i>';
             $html .= '</button>';
             $html .= '<div class="pm-nav-children" id="' . $groupId . '"' . ($hasOpen ? '' : ' hidden') . '>';
@@ -152,11 +274,11 @@ function _renderNavNodes(array $nodes, string $currentKey, int $depth = 0): stri
 
         $urlRaw   = $node['url'] !== null ? (string)$node['url'] : '#';
         $url      = htmlspecialchars($urlRaw, ENT_QUOTES, 'UTF-8');
-        $isActive = ($currentKey !== '' && $urlRaw === $currentKey);
+        $isActive = _navUrlMatches($node['url'] !== null ? (string)$node['url'] : null, $currentKey);
         $cls      = 'pm-nav-item' . ($isActive ? ' pm-nav-active' : '');
 
-        $html .= '<a href="' . $url . '" class="' . $cls . '"' . ($isActive ? ' aria-current="page"' : '') . '>';
-        $html .= '<i class="' . $icon . '"></i><span>' . $label . '</span>';
+        $html .= '<a href="' . $url . '" class="' . $cls . '" title="' . $label . '"' . ($isActive ? ' aria-current="page"' : '') . '>';
+        $html .= '<i class="' . $icon . '"></i><span class="fl-side-text truncate">' . $label . '</span>';
         $html .= '</a>';
     }
     return $html;

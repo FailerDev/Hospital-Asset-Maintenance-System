@@ -15,15 +15,6 @@ require_once __DIR__ . '/../../../src/modules/inventory/lots.php';
 require_once __DIR__ . '/../../../src/modules/shared/master_data.php';
 require_once __DIR__ . '/../../../src/modules/shared/fiscal_year.php';
 
-if (isset($_GET['switch_wh'])) {
-    $sw = trim((string)$_GET['switch_wh']);
-    if ($sw === 'all' || $sw === '0') {
-        setActiveWarehouse(0);
-    } elseif (ctype_digit($sw) && (int)$sw > 0) {
-        setActiveWarehouse((int)$sw);
-    }
-}
-
 if (is_file(__DIR__ . '/_warehouse_bar.php')) {
     require_once __DIR__ . '/_warehouse_bar.php';
 }
@@ -104,23 +95,32 @@ function ldgRefDocUrl(string $refType, int $refId): ?string
 
 $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 
-$warehouses = warehouseList(['active_only' => true]);
+$isGlobalWh        = hasGlobalWarehouseAccess($userId);
+$warehouses        = userAllowedWarehouses($userId, 'inventory.material.view');
+$noWarehouseAccess = !$isGlobalWh && empty($warehouses);
 $warehouseById = [];
 foreach ($warehouses as $w) {
     $warehouseById[(int)$w['id']] = $w;
 }
 
-$warehouseId = isset($_GET['warehouse_id']) && (int)$_GET['warehouse_id'] > 0
-    ? (int)$_GET['warehouse_id']
-    : (isset($_POST['warehouse_id']) && (int)$_POST['warehouse_id'] > 0
-        ? (int)$_POST['warehouse_id']
-        : activeWarehouseId($userId));
-if (!isset($warehouseById[$warehouseId])) {
-    $warehouseId = 1;
+$warehouseId = 0;
+if (!$noWarehouseAccess) {
+    $reqWhId = isset($_GET['warehouse_id']) && (int)$_GET['warehouse_id'] > 0
+        ? (int)$_GET['warehouse_id']
+        : (isset($_POST['warehouse_id']) && (int)$_POST['warehouse_id'] > 0
+            ? (int)$_POST['warehouse_id']
+            : (int)(activeWarehouseId($userId) ?? 0));
+    if ($reqWhId > 0 && isset($warehouseById[$reqWhId])) {
+        $warehouseId = $reqWhId;
+    } elseif (!empty($warehouses)) {
+        $warehouseId = (int)$warehouses[0]['id'];
+    }
+    if ($warehouseId > 0) {
+        setActiveWarehouse($warehouseId);
+    }
 }
-setActiveWarehouse($warehouseId);
 
-$canClose = canOnWarehouse('inventory.period.close', $warehouseId, $userId);
+$canClose = !$noWarehouseAccess && $warehouseId > 0 && canOnWarehouse('inventory.period.close', $warehouseId, $userId);
 
 $currentYm = date('Y-m');
 $periodYm = isset($_GET['period']) ? (string)$_GET['period'] : '';
@@ -204,53 +204,58 @@ $drillLotMap   = [];
 $viewingFyBe = fiscalYearFromDate($periodYm . '-15');
 $fyMonthsStrip = ldgFiscalYearMonths($viewingFyBe);
 
-try {
-    $closed      = isPeriodClosed($periodYm, $warehouseId);
-    $latest      = latestClosedPeriod($warehouseId);
-    $summaryData = monthlySummaryWithValue($periodYm, $closed, $warehouseId);
-    $rows        = $summaryData['rows'] ?? [];
+if (!$noWarehouseAccess && $warehouseId > 0) {
+    try {
+        $closed      = isPeriodClosed($periodYm, $warehouseId);
+        $latest      = latestClosedPeriod($warehouseId);
+        $summaryData = monthlySummaryWithValue($periodYm, $closed, $warehouseId);
+        $rows        = $summaryData['rows'] ?? [];
 
-    $cpStmt = $pdo->prepare("SELECT DISTINCT period_ym FROM `stock_monthly_summary` WHERE warehouse_id = ?");
-    $cpStmt->execute([$warehouseId]);
-    foreach ($cpStmt->fetchAll(PDO::FETCH_COLUMN) as $cpYm) {
-        $closedPeriods[(string)$cpYm] = true;
-    }
+        $cpStmt = $pdo->prepare("SELECT DISTINCT period_ym FROM `stock_monthly_summary` WHERE warehouse_id = ?");
+        $cpStmt->execute([$warehouseId]);
+        foreach ($cpStmt->fetchAll(PDO::FETCH_COLUMN) as $cpYm) {
+            $closedPeriods[(string)$cpYm] = true;
+        }
 
-    if ($drillMaterialId > 0) {
-        $drillMaterial = materialGet($drillMaterialId);
-        if ($drillMaterial !== null) {
-            [$pStart, $pEnd] = periodBounds($periodYm);
-            $drillEntries = ledgerForMaterial($drillMaterialId, [
-                'warehouse_id' => $warehouseId,
-                'date_from'    => $pStart,
-                'date_to'      => $pEnd,
-            ]);
-            $lotIds = array_values(array_unique(array_filter(array_map(fn($e) => (int)($e['lot_id'] ?? 0), $drillEntries))));
-            if ($lotIds) {
-                $ph = implode(',', array_fill(0, count($lotIds), '?'));
-                $lStmt = $pdo->prepare("SELECT id, lot_no, expiry_date FROM `material_lots` WHERE id IN ({$ph})");
-                $lStmt->execute($lotIds);
-                foreach ($lStmt->fetchAll(PDO::FETCH_ASSOC) as $lr) {
-                    $drillLotMap[(int)$lr['id']] = $lr;
+        if ($drillMaterialId > 0) {
+            $drillMaterial = materialGet($drillMaterialId);
+            if ($drillMaterial !== null) {
+                [$pStart, $pEnd] = periodBounds($periodYm);
+                $drillEntries = ledgerForMaterial($drillMaterialId, [
+                    'warehouse_id' => $warehouseId,
+                    'date_from'    => $pStart,
+                    'date_to'      => $pEnd,
+                ]);
+                $lotIds = array_values(array_unique(array_filter(array_map(fn($e) => (int)($e['lot_id'] ?? 0), $drillEntries))));
+                if ($lotIds) {
+                    $ph = implode(',', array_fill(0, count($lotIds), '?'));
+                    $lStmt = $pdo->prepare("SELECT id, lot_no, expiry_date FROM `material_lots` WHERE id IN ({$ph})");
+                    $lStmt->execute($lotIds);
+                    foreach ($lStmt->fetchAll(PDO::FETCH_ASSOC) as $lr) {
+                        $drillLotMap[(int)$lr['id']] = $lr;
+                    }
                 }
             }
         }
-    }
 
-    if ($closed && !empty($rows)) {
-        $closedAt = $rows[0]['closed_at'] ?? null;
-        $closedByUserId = isset($rows[0]['closed_by']) && $rows[0]['closed_by'] !== null ? (int)$rows[0]['closed_by'] : null;
-        if ($closedByUserId !== null) {
-            $stmt = $pdo->prepare("SELECT fullname FROM `users` WHERE id = ?");
-            $stmt->execute([$closedByUserId]);
-            $fullname = $stmt->fetchColumn();
-            $closedByName = ($fullname !== false) ? (string)$fullname : null;
+        if ($closed && !empty($rows)) {
+            $closedAt = $rows[0]['closed_at'] ?? null;
+            $closedByUserId = isset($rows[0]['closed_by']) && $rows[0]['closed_by'] !== null ? (int)$rows[0]['closed_by'] : null;
+            if ($closedByUserId !== null) {
+                $stmt = $pdo->prepare("SELECT fullname FROM `users` WHERE id = ?");
+                $stmt->execute([$closedByUserId]);
+                $fullname = $stmt->fetchColumn();
+                $closedByName = ($fullname !== false) ? (string)$fullname : null;
+            }
         }
+    } catch (PDOException $e) {
+        error_log('ledger.php (load): ' . $e->getMessage());
+        http_response_code(500);
+        $loadError = 'ไม่สามารถโหลดข้อมูลบัญชีวัสดุรายเดือนได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
-} catch (PDOException $e) {
-    error_log('ledger.php (load): ' . $e->getMessage());
-    http_response_code(500);
-    $loadError = 'ไม่สามารถโหลดข้อมูลบัญชีวัสดุรายเดือนได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
+} elseif ($exportCsv) {
+    http_response_code(403);
+    exit('Forbidden');
 }
 
 // คำนวณผลรวมท้ายตาราง
@@ -285,7 +290,7 @@ $periodThLabel = ldgThaiMonthFull($periodYm);
 // ---------------------------------------------------------------------------
 // ส่งออก CSV / Excel (?export=csv)
 // ---------------------------------------------------------------------------
-if ($exportCsv && $loadError === null) {
+if ($exportCsv && !$noWarehouseAccess && $warehouseId > 0 && $loadError === null) {
     $safeCell = function ($v): string {
         if (function_exists('csvSafeCell')) {
             return csvSafeCell($v);
@@ -427,12 +432,14 @@ include __DIR__ . '/../../../src/header.php';
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            <?php if (!$noWarehouseAccess): ?>
             <a href="<?php echo h($ldgUrl(['export' => 'csv', 'material_id' => null])); ?>" class="cc-btn cc-btn-ghost">
                 <i class="fa-solid fa-file-csv"></i> ส่งออก Excel / CSV
             </a>
             <button type="button" onclick="window.print()" class="cc-btn cc-btn-ghost">
                 <i class="fa-solid fa-print"></i> พิมพ์รายงาน
             </button>
+            <?php endif; ?>
             <a href="<?php echo h(publicUrl('pm/inventory/index')); ?>" class="cc-btn cc-btn-ghost">
                 <i class="fa-solid fa-arrow-left"></i> กลับหน้าแรกคลังวัสดุ
             </a>
@@ -441,7 +448,15 @@ include __DIR__ . '/../../../src/header.php';
 
     <?php if ($error !== null): echo renderFlash('bad', $error); endif; ?>
 
-    <?php if ($loadError !== null): ?>
+    <?php if ($noWarehouseAccess): ?>
+        <section class="fl-box">
+            <div class="fl-empty">
+                <i class="fa-solid fa-warehouse"></i>
+                <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+                <p>บัญชีของคุณยังไม่ได้รับมอบหมายให้เข้าถึงคลังวัสดุใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+            </div>
+        </section>
+    <?php elseif ($loadError !== null): ?>
         <?php echo renderFlash('bad', $loadError); ?>
     <?php else: ?>
 

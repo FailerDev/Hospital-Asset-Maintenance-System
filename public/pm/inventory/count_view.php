@@ -13,21 +13,31 @@ function h(?string $s): string
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 }
 
+$userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
 $loadError = null;
 $count     = null;
+$forbidden = false;
 
 if ($id > 0) {
     try {
         $count = stockCountGet($id);
+        if ($count !== null) {
+            $docWhId = (int)($count['warehouse_id'] ?? 0);
+            if (!canOnWarehouse('inventory.material.view', $docWhId, $userId)) {
+                http_response_code(403);
+                $forbidden = true;
+                $count = null;
+            }
+        }
     } catch (PDOException $e) {
         error_log('count_view.php: ' . $e->getMessage());
         $loadError = 'ไม่สามารถโหลดรอบตรวจนับนี้ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง';
     }
 }
 
-if ($loadError === null && $count === null) {
+if ($loadError === null && !$forbidden && $count === null) {
     http_response_code(404);
 }
 
@@ -98,7 +108,15 @@ include __DIR__ . '/../../../src/header.php';
         </div>
     </div>
 
-    <?php if ($loadError !== null): ?>
+    <?php if ($forbidden): ?>
+        <section class="fl-box">
+            <div class="fl-empty">
+                <i class="fa-solid fa-lock"></i>
+                <b>ไม่มีสิทธิ์ดูเอกสาร</b>
+                <p>คุณไม่มีสิทธิ์เข้าถึงผลตรวจนับสต็อกของคลังวัสดุนี้</p>
+            </div>
+        </section>
+    <?php elseif ($loadError !== null): ?>
         <section class="fl-box">
             <div class="fl-empty"><i class="fa-solid fa-circle-exclamation"></i><p><?php echo h($loadError); ?></p></div>
         </section>
@@ -112,7 +130,7 @@ include __DIR__ . '/../../../src/header.php';
                 <i class="fa-solid fa-triangle-exclamation"></i>
                 <b>รอบตรวจนับยังไม่ปิดรอบ</b>
                 <p>รอบตรวจนับนี้ยังเป็นสถานะร่าง — หน้านี้แสดงเฉพาะรอบที่ปิดแล้วเท่านั้น</p>
-                <?php if (can('inventory.material.manage')): ?>
+                <?php if (canOnWarehouse('inventory.material.manage', (int)($count['warehouse_id'] ?? 0), $userId)): ?>
                 <a href="<?php echo h(publicUrl('pm/inventory/count?count_id=' . (int)$count['id'])); ?>" class="cc-btn cc-btn-primary mt-2">
                     <i class="fa-solid fa-pen"></i> ไปกรอกผลนับต่อ
                 </a>

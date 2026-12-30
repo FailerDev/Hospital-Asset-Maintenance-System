@@ -4,7 +4,7 @@
  *
  * โอนย้ายครุภัณฑ์ระหว่างหน่วยงานและเปลี่ยนผู้รับผิดชอบ (Inter-Department Custody Transfer — Module A1)
  * - จ่ายเลขที่เอกสารราชการ 'atr' (อค.NNN/2569) ตอนสร้างใบขอโอนย้าย
- * - ใช้ตารางอนุมัติกลาง approvals + canApprove('asset.asset.manage') (แยกผู้สร้างกับผู้อนุมัติ)
+ * - ใช้ตารางอนุมัติกลาง approvals + canApprove('asset.disposal.approve') (แยกผู้สร้างกับผู้อนุมัติ)
  * - เมื่ออนุมัติ (approve) จึงอัปเดต assets.department_id, location, responsible_person, custodian_user_id จริง
  * - รองรับสร้างใบโอนย้ายอัตโนมัติใน 1 คลิกจากผลตรวจนับครุภัณฑ์ประจำปีที่พบสถานะ 'moved'
  */
@@ -272,8 +272,7 @@ function decideAssetTransfer(int $transferId, string $decision, ?string $comment
         }
 
         $creatorId = $trn['created_by'] !== null ? (int)$trn['created_by'] : null;
-        $allowed = canApprove('asset.disposal.approve', $creatorId, $userId)
-            || canApprove('asset.asset.manage', $creatorId, $userId);
+        $allowed = canApprove('asset.disposal.approve', $creatorId, $userId);
         if (!$allowed) {
             throw new RuntimeException(
                 'ไม่สามารถอนุมัติใบโอนย้ายครุภัณฑ์นี้ได้ — คุณไม่มีสิทธิ์อนุมัติ หรือเป็นผู้สร้างใบโอนย้ายฉบับนี้เอง'

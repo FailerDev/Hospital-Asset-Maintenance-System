@@ -73,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . publicUrl('pm/asset/transfer?id=' . $newId));
                 exit;
             } elseif ($action === 'decide') {
+                requirePermission('asset.disposal.approve');
                 $id       = (int)($_POST['transfer_id'] ?? 0);
                 $decision = (string)($_POST['decision'] ?? '');
                 $comment  = trim((string)($_POST['comment'] ?? ''));
@@ -125,10 +126,9 @@ try {
         } else {
             $transferAtts = listAttachments('asset_transfer', $id);
             $creatorId    = $transfer['created_by'] !== null ? (int)$transfer['created_by'] : null;
-            $canDecide    = ($transfer['status'] === 'pending') && (
-                canApprove('asset.disposal.approve', $creatorId, $userId)
-                || canApprove('asset.asset.manage', $creatorId, $userId)
-            );
+            $canDecide    = ($transfer['status'] === 'pending')
+                && can('asset.disposal.approve', $userId)
+                && canApprove('asset.disposal.approve', $creatorId, $userId);
         }
     } else {
         $docPreview   = peekDocNo('atr');

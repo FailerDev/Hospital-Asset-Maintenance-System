@@ -19,6 +19,7 @@ function h(?string $s): string
 }
 
 $userId       = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+$canManage    = can('asset.asset.manage');
 $filterVehId  = isset($_GET['asset_id']) ? (int)$_GET['asset_id'] : 0;
 $activeTab    = (string)($_GET['tab'] ?? 'readiness');
 if (!in_array($activeTab, ['readiness', 'trips', 'fuel'], true)) {
@@ -53,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         try {
             if ($action === 'record_readiness') {
+                requirePermission('asset.asset.manage');
                 $activeTab = 'readiness';
                 $vId = (int)($_POST['asset_id'] ?? 0);
                 recordVehicleReadinessCheck([
@@ -74,6 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . publicUrl('pm/asset/vehicle_ems?tab=readiness' . ($vId > 0 ? '&asset_id=' . $vId : '')));
                 exit;
             } elseif ($action === 'start_trip') {
+                requirePermission('asset.asset.manage');
                 $activeTab = 'trips';
                 $vId = (int)($_POST['asset_id'] ?? 0);
                 startVehicleTrip([
@@ -90,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . publicUrl('pm/asset/vehicle_ems?tab=trips'));
                 exit;
             } elseif ($action === 'complete_trip') {
+                requirePermission('asset.asset.manage');
                 $activeTab = 'trips';
                 $tripId = (int)($_POST['trip_id'] ?? 0);
                 $odoEnd = (int)($_POST['odometer_end'] ?? 0);
@@ -99,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ' . publicUrl('pm/asset/vehicle_ems?tab=trips'));
                 exit;
             } elseif ($action === 'record_fuel') {
+                requirePermission('asset.asset.manage');
                 $activeTab = 'fuel';
                 $vId = (int)($_POST['asset_id'] ?? 0);
                 recordVehicleFuelLog([
@@ -300,6 +305,7 @@ include __DIR__ . '/../../../src/header.php';
         </section>
     <?php elseif ($activeTab === 'readiness'): ?>
         <!-- ===================== TAB 1: เช็กลิสต์ความพร้อมรายเวร ===================== -->
+        <?php if ($canManage): ?>
         <section class="fl-box">
             <div class="fl-box-head">
                 <div>
@@ -386,6 +392,7 @@ include __DIR__ . '/../../../src/header.php';
                 </div>
             </form>
         </section>
+        <?php endif; ?>
 
         <section class="fl-box">
             <div class="fl-box-head">
@@ -448,6 +455,7 @@ include __DIR__ . '/../../../src/header.php';
 
     <?php elseif ($activeTab === 'trips'): ?>
         <!-- ===================== TAB 2: สมุดบันทึกการเดินทาง ===================== -->
+        <?php if ($canManage): ?>
         <section class="fl-box">
             <div class="fl-box-head">
                 <h3><i class="fa-solid fa-route fl-t-brand"></i> บันทึกปล่อยรถออกปฏิบัติงาน / ส่งต่อผู้ป่วย (Start Trip)</h3>
@@ -496,6 +504,7 @@ include __DIR__ . '/../../../src/header.php';
                 </div>
             </form>
         </section>
+        <?php endif; ?>
 
         <section class="fl-box">
             <div class="fl-box-head">
@@ -538,10 +547,14 @@ include __DIR__ . '/../../../src/header.php';
                             <td class="pm-num-r font-bold fl-t-strong"><?php echo $tr['distance_km'] !== null ? number_format((int)$tr['distance_km']) : '-'; ?></td>
                             <td class="text-right">
                                 <?php if ($tr['status'] === 'in_transit'): ?>
-                                <button type="button" class="cc-btn cc-btn-primary cc-btn-sm"
-                                        onclick="openCompleteTripModal(<?php echo (int)$tr['id']; ?>, <?php echo (int)$tr['odometer_start']; ?>, '<?php echo h($tr['destination']); ?>')">
-                                    <i class="fa-solid fa-flag-checkered"></i> บันทึกกลับถึง รพ.
-                                </button>
+                                    <?php if ($canManage): ?>
+                                    <button type="button" class="cc-btn cc-btn-primary cc-btn-sm"
+                                            onclick="openCompleteTripModal(<?php echo (int)$tr['id']; ?>, <?php echo (int)$tr['odometer_start']; ?>, '<?php echo h($tr['destination']); ?>')">
+                                        <i class="fa-solid fa-flag-checkered"></i> บันทึกกลับถึง รพ.
+                                    </button>
+                                    <?php else: ?>
+                                    <span class="fl-status fl-tone-info"><i class="fa-solid fa-route"></i> กำลังเดินทาง</span>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                 <span class="fl-status fl-tone-ok"><i class="fa-solid fa-circle-check"></i> จบทริปแล้ว</span>
                                 <?php endif; ?>
@@ -553,6 +566,7 @@ include __DIR__ . '/../../../src/header.php';
             </div>
         </section>
 
+        <?php if ($canManage): ?>
         <dialog id="completeTripModal" class="fl-modal">
             <div class="fl-modal-card pm-th">
                 <div class="fl-modal-head">
@@ -575,9 +589,11 @@ include __DIR__ . '/../../../src/header.php';
                 </form>
             </div>
         </dialog>
+        <?php endif; ?>
 
     <?php else: ?>
         <!-- ===================== TAB 3: สมุดเติมน้ำมันเชื้อเพลิง ===================== -->
+        <?php if ($canManage): ?>
         <section class="fl-box">
             <div class="fl-box-head">
                 <div>
@@ -625,6 +641,7 @@ include __DIR__ . '/../../../src/header.php';
                 </div>
             </form>
         </section>
+        <?php endif; ?>
 
         <section class="fl-box">
             <div class="fl-box-head">

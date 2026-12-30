@@ -34,6 +34,7 @@ INSERT IGNORE INTO `permissions` (`code`, `module`, `label_th`, `sort_order`) VA
 ('procurement.vendor.manage',     'procurement', 'จัดการทะเบียนผู้ขาย',                 440),
 ('procurement.committee.manage',  'procurement', 'แต่งตั้งคณะกรรมการ',                  450),
 -- สัญญาและตรวจรับ
+('contract.contract.view',        'contract',    'ดูทะเบียนสัญญาและงวดงาน',             495),
 ('contract.contract.manage',      'contract',    'จัดการสัญญาและใบสั่งซื้อ',            500),
 ('contract.guarantee.manage',     'contract',    'จัดการหลักประกัน',                    510),
 ('contract.inspection.perform',   'contract',    'ตรวจรับพัสดุ',                        520),
@@ -136,11 +137,11 @@ SELECT r.id, p.id, 'all' FROM `roles` r JOIN `permissions` p
 WHERE r.code = 'supply_head'
   AND p.module IN ('asset','inventory','procurement','contract','document','report');
 
--- inspector: ตรวจรับ พร้อมสิทธิ์ดูข้อมูลที่จำเป็นต่อการตรวจ
+-- inspector: ตรวจรับ พร้อมสิทธิ์ดูข้อมูลที่จำเป็นต่อการตรวจ (อ่านอย่างเดียวสำหรับสัญญา เพื่อแยกหน้าที่ SoD)
 INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `scope`)
 SELECT r.id, p.id, 'all' FROM `roles` r JOIN `permissions` p
 WHERE r.code = 'inspector'
-  AND p.code IN ('contract.inspection.perform','contract.contract.manage',
+  AND p.code IN ('contract.inspection.perform','contract.contract.view',
                  'asset.asset.view','inventory.material.view');
 
 -- approver: ทุกสิทธิ์ที่ลงท้ายด้วย .approve บวกรายงานแบบดูเท่านั้น (ไม่รวม report.audit.manage)
@@ -468,6 +469,7 @@ WHERE r.code = 'technician'
 
 INSERT IGNORE INTO `page_permissions` (`page`, `permission_code`, `is_public`, `note`) VALUES
 ('pm/inventory/warehouses.php', 'inventory.material.manage', 0, 'ตั้งค่าคลังและสิทธิ์ประจำคลัง'),
+('pm/inventory/warehouse.php',  'inventory.material.view',   0, 'พื้นที่ทำงานคลังวัสดุรายคลัง'),
 ('pm/inventory/transfer.php',   'inventory.requisition.issue|inventory.requisition.create', 0, 'โอนวัสดุระหว่างคลัง');
 
 -- ===== Asset Lifecycle 2.0, Smart Repair 2.0 & Modules A–F Page Permissions =====
@@ -478,3 +480,23 @@ INSERT IGNORE INTO `page_permissions` (`page`, `permission_code`, `is_public`, `
 ('pm/asset/service_contract.php',   'asset.asset.view|asset.asset.manage',                       0, 'คุมประกันครุภัณฑ์และสัญญา MA'),
 ('pm/asset/vehicle_ems.php',        'asset.asset.view|asset.asset.manage|repair.repair.create',  0, 'รถพยาบาลฉุกเฉิน EMS และสมุดคุมเชื้อเพลิง'),
 ('pm/inventory/disposal.php',       'inventory.material.view|inventory.material.manage',         0, 'ตัดจำหน่ายวัสดุเสื่อมสภาพและยืม-คืนเวชภัณฑ์');
+
+-- ===== RBAC Hardening: contract.contract.view (แยกสิทธิ์ดูสัญญาสำหรับ inspector/approver) + จัดแนว page_permissions กับ nav_items =====
+INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `scope`)
+SELECT r.id, p.id, 'all' FROM `roles` r JOIN `permissions` p
+WHERE r.code IN ('admin', 'supply_head', 'supply_officer', 'inspector', 'approver')
+  AND p.code = 'contract.contract.view';
+
+DELETE rp FROM `role_permissions` rp
+JOIN `roles` r ON r.id = rp.role_id
+JOIN `permissions` p ON p.id = rp.permission_id
+WHERE r.code = 'inspector' AND p.code = 'contract.contract.manage';
+
+UPDATE `page_permissions` SET `permission_code` = 'contract.contract.view|contract.contract.manage' WHERE `page` = 'pm/contract/contract.php';
+UPDATE `page_permissions` SET `permission_code` = 'asset.asset.view|asset.depreciation.run' WHERE `page` = 'pm/asset/depreciation.php';
+UPDATE `page_permissions` SET `permission_code` = 'asset.asset.manage|asset.disposal.approve' WHERE `page` = 'pm/asset/disposal.php';
+UPDATE `page_permissions` SET `permission_code` = 'procurement.request.create|procurement.request.approve' WHERE `page` = 'pm/procurement/request.php';
+
+-- ===== 3-Tier Enterprise Modular RBAC: หน้าจัดการบทบาทและสิทธิ์ =====
+INSERT IGNORE INTO `page_permissions` (`page`, `permission_code`, `is_public`, `note`) VALUES
+('roles.php', 'system.user.manage', 0, 'จัดการบทบาทและสิทธิ์ (RBAC Matrix)');

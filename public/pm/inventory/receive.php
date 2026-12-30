@@ -89,11 +89,24 @@ function rcvFormatThaiInputDate(?string $ymd): string
 $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $today  = date('Y-m-d');
 
+// รายการคลังที่ผู้ใช้มีสิทธิ์รับของเข้า (Strict user_warehouses — ห้าม fallback แสดงทุกคลัง)
+$receivableWarehouses = userAllowedWarehouses($userId, 'inventory.receipt.create');
+$noWarehouseAccess    = empty($receivableWarehouses);
+$receivableMap = [];
+foreach ($receivableWarehouses as $rw) {
+    $receivableMap[(int)$rw['id']] = $rw;
+}
+
 // ---------------------------------------------------------------------------
 // AJAX endpoint: ดึงรายการวัสดุจากใบตรวจรับ (Inspection Pull)
 // ---------------------------------------------------------------------------
 if (isset($_GET['ajax']) && $_GET['ajax'] === 'inspection') {
     header('Content-Type: application/json; charset=UTF-8');
+    if ($noWarehouseAccess) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'คุณยังไม่ได้รับมอบสิทธิ์รับเข้าประจำคลังวัสดุ'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     $inspId = (int)($_GET['id'] ?? 0);
     try {
         $data = $inspId > 0 ? inspectionItemsForReceiving($inspId) : null;
@@ -111,23 +124,18 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === 'inspection') {
     exit;
 }
 
-// รายการคลังที่ผู้ใช้มีสิทธิ์รับของเข้า
-$receivableWarehouses = userAllowedWarehouses($userId, 'inventory.receipt.create');
-if (empty($receivableWarehouses)) {
-    $receivableWarehouses = warehouseList(['active_only' => true]);
-}
-$receivableMap = [];
-foreach ($receivableWarehouses as $rw) {
-    $receivableMap[(int)$rw['id']] = $rw;
-}
-
-$defaultWhId = activeWarehouseId($userId);
-if (!isset($receivableMap[$defaultWhId]) && !empty($receivableWarehouses)) {
-    $defaultWhId = (int)$receivableWarehouses[0]['id'];
-}
-if (isset($_GET['warehouse_id']) && isset($receivableMap[(int)$_GET['warehouse_id']])) {
-    $defaultWhId = (int)$_GET['warehouse_id'];
-    setActiveWarehouse($defaultWhId);
+$defaultWhId = 0;
+if (!$noWarehouseAccess) {
+    $candActive = (int)(activeWarehouseId($userId) ?? 0);
+    if ($candActive > 0 && isset($receivableMap[$candActive])) {
+        $defaultWhId = $candActive;
+    } else {
+        $defaultWhId = (int)$receivableWarehouses[0]['id'];
+    }
+    if (isset($_GET['warehouse_id']) && isset($receivableMap[(int)$_GET['warehouse_id']])) {
+        $defaultWhId = (int)$_GET['warehouse_id'];
+        setActiveWarehouse($defaultWhId);
+    }
 }
 
 $draftId    = isset($_GET['draft_id']) ? (int)$_GET['draft_id'] : (isset($_POST['draft_id']) ? (int)$_POST['draft_id'] : 0);
@@ -672,19 +680,19 @@ include __DIR__ . '/../../../src/header.php';
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-            <?php if (!empty($unpulledInspections)): ?>
+            <?php if (!$noWarehouseAccess && !empty($unpulledInspections)): ?>
             <button type="button" onclick="document.getElementById('rcvInspectModal').showModal()" class="cc-btn cc-btn-ghost">
                 <i class="fa-solid fa-file-import fl-t-brand"></i>
                 ดึงจากใบตรวจรับ (<span class="pm-num"><?php echo count($unpulledInspections); ?></span>)
             </button>
             <?php endif; ?>
-            <?php if (!empty($savedDrafts)): ?>
+            <?php if (!$noWarehouseAccess && !empty($savedDrafts)): ?>
             <button type="button" onclick="document.getElementById('rcvDraftsModal').showModal()" class="cc-btn cc-btn-ghost">
                 <i class="fa-solid fa-folder-open" style="color: var(--warn-soft-ink);"></i>
                 ใบร่างค้างไว้ (<span class="pm-num"><?php echo count($savedDrafts); ?></span>)
             </button>
             <?php endif; ?>
-            <?php if ($docNoPreview !== null): ?>
+            <?php if (!$noWarehouseAccess && $docNoPreview !== null): ?>
             <span class="fl-status fl-tone-info" title="เลขจริงจะออกเมื่อกดยืนยันโพสต์รับเข้าคลังเท่านั้น">
                 <i class="fa-solid fa-hashtag"></i> เลขตัวอย่าง: <span class="pm-num"><?php echo h($docNoPreview); ?></span>
             </span>
@@ -702,6 +710,15 @@ include __DIR__ . '/../../../src/header.php';
         <?php echo renderFlash('bad', $error); ?>
     <?php endif; ?>
 
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายสิทธิ์รับวัสดุเข้าคลังใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php else: ?>
     <!-- ============= DYNAMIC WAREHOUSE RULE BANNER ============= -->
     <div id="rcvWarehouseBanner" class="fl-box" style="border-left: 4px solid var(--from);">
         <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -972,6 +989,7 @@ include __DIR__ . '/../../../src/header.php';
             </button>
         </div>
     </form>
+    <?php endif; ?>
 </div>
 
 <!-- ============= MODAL 1: 2-STEP PRE-POST VERIFICATION SUMMARY ============= -->

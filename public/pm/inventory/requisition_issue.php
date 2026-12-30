@@ -12,15 +12,6 @@ require_once __DIR__ . '/../../../src/modules/inventory/warehouses.php';
 require_once __DIR__ . '/../../../src/modules/inventory/lots.php';
 require_once __DIR__ . '/../../../src/modules/inventory/materials.php';
 
-if (isset($_GET['switch_wh'])) {
-    $sw = trim((string)$_GET['switch_wh']);
-    if ($sw === 'all' || $sw === '0') {
-        setActiveWarehouse(0);
-    } elseif (ctype_digit($sw) && (int)$sw > 0) {
-        setActiveWarehouse((int)$sw);
-    }
-}
-
 if (is_file(__DIR__ . '/_warehouse_bar.php')) {
     require_once __DIR__ . '/_warehouse_bar.php';
 }
@@ -34,7 +25,9 @@ $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
 $id     = isset($_GET['id']) ? (int)$_GET['id'] : (isset($_POST['id']) ? (int)$_POST['id'] : 0);
 $today  = date('Y-m-d');
 
+$isGlobalWh        = hasGlobalWarehouseAccess($userId);
 $allowedWarehouses = userAllowedWarehouses($userId, 'inventory.requisition.issue');
+$noWarehouseAccess = !$isGlobalWh && empty($allowedWarehouses);
 $warehouseById = [];
 foreach (warehouseList(['active_only' => true]) as $w) {
     $warehouseById[(int)$w['id']] = $w;
@@ -52,6 +45,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Token ความปลอดภัยไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่อีกครั้ง';
     } else {
         try {
+            $targetReq = $id > 0 ? requisitionGet($id) : null;
+            if ($targetReq === null) {
+                throw new InvalidArgumentException("ไม่พบใบเบิกรหัส {$id}");
+            }
+            $reqWhId = (int)($targetReq['warehouse_id'] ?? 0);
+            if (!canIssueRequisition($targetReq, $userId) || !canOnWarehouse('inventory.requisition.issue', $reqWhId, $userId)) {
+                throw new RuntimeException('คุณไม่มีสิทธิ์จ่ายวัสดุตามใบเบิกหรือคลังวัสดุนี้');
+            }
+
             $rawIssueQty = is_array($_POST['issue_qty'] ?? null) ? $_POST['issue_qty'] : [];
             $rawMode     = is_array($_POST['lot_mode'] ?? null) ? $_POST['lot_mode'] : [];
             $rawLotQtys  = is_array($_POST['lot_qty'] ?? null) ? $_POST['lot_qty'] : [];
@@ -395,7 +397,15 @@ include __DIR__ . '/../../../src/header.php';
 
     <?php if ($error !== null): echo renderFlash('bad', $error); endif; ?>
 
-    <?php if ($loadError !== null): ?>
+    <?php if ($noWarehouseAccess): ?>
+    <section class="fl-box">
+        <div class="fl-empty">
+            <i class="fa-solid fa-warehouse"></i>
+            <b>ยังไม่ได้รับมอบสิทธิ์ประจำคลังวัสดุ</b>
+            <p>บัญชีของคุณยังไม่ได้รับมอบหมายสิทธิ์จ่ายวัสดุประจำคลังใด กรุณาติดต่อหัวหน้าพัสดุหรือผู้ดูแลระบบเพื่อกำหนดสิทธิ์ประจำคลัง</p>
+        </div>
+    </section>
+    <?php elseif ($loadError !== null): ?>
         <?php echo renderFlash('bad', $loadError); ?>
     <?php elseif (empty($queueRows)): ?>
     <section class="fl-box">
