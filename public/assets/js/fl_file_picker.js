@@ -64,6 +64,8 @@
         if (input.dataset.flFileEnhanced === '1') return true;
         if (input.dataset.flFileSkip === '1') return true;
         if (input.hidden || input.classList.contains('sr-only') || input.classList.contains('hidden')) return true;
+        if (input.classList.contains('swal2-file')) return true;
+        if (input.style && (input.style.display === 'none' || input.style.visibility === 'hidden')) return true;
         if (input.closest('.ffp')) return true;
         return false;
     }
