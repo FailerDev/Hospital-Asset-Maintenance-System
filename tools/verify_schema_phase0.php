@@ -68,7 +68,7 @@ foreach (['permissions', 'roles', 'role_permissions', 'user_roles', 'page_permis
 }
 
 $permCount = (int)$pdo->query("SELECT COUNT(*) FROM permissions")->fetchColumn();
-check('permissions มีข้อมูลครบ 37 รายการ', $permCount === 37);
+check('permissions มีข้อมูลครบ 38 รายการ', $permCount === 38);
 
 $roleCount = (int)$pdo->query("SELECT COUNT(*) FROM roles")->fetchColumn();
 check('roles มีข้อมูลครบ 9 บทบาท', $roleCount === 9);

@@ -20,6 +20,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS `nav_items`;
 DROP TABLE IF EXISTS `system_metrics`;
 DROP TABLE IF EXISTS `page_permissions`;
+DROP TABLE IF EXISTS `user_permissions`;
 DROP TABLE IF EXISTS `user_roles`;
 DROP TABLE IF EXISTS `role_permissions`;
 DROP TABLE IF EXISTS `roles`;

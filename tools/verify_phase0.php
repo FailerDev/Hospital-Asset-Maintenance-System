@@ -126,10 +126,10 @@ function expectedReferenceCounts(): array
         'departments'         => 24,  // install.sql
         'users'               => 1,   // install.sql (admin คนเดียว)
         'settings'            => 33,  // install.sql
-        'permissions'         => 37,  // pm_rbac.sql (+ report.audit.manage)
+        'permissions'         => 38,  // pm_rbac.sql (+ report.audit.manage + admin.role.manage)
         'roles'               => 9,   // pm_rbac.sql
-        'role_permissions'    => 138, // pm_rbac.sql (+ report.audit.manage & technician inventory access)
-        'page_permissions'    => 84,  // pm_rbac.sql (+ OAuth/API/Multi-Warehouse/Asset 360 & Smart Repair 2.0 pages)
+        'role_permissions'    => 142, // pm_rbac.sql (+ admin.role.manage & 3-tier RBAC defaults)
+        'page_permissions'    => 86,  // pm_rbac.sql (+ roles.php, pm/inventory/warehouse.php, Multi-Warehouse & Asset 360)
         'user_roles'          => 1,   // pm_rbac.sql (admin ได้บทบาท admin โดยตรง ไม่ใช่ staff)
         'fiscal_years'        => 3,   // pm_fiscal_docs.sql
         'doc_types'           => 22,  // pm_fiscal_docs.sql (14 แกนหลัก + trn, rep, pwo, cal, atr, aln, mdsp, mln)
