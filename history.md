@@ -9,8 +9,8 @@
 
 | รายการ | ค่า |
 | --- | --- |
-| เวอร์ชันปัจจุบัน | **20261228-4** |
-| วันที่ออกเวอร์ชัน | 2026-12-28 |
+| เวอร์ชันปัจจุบัน | **20261230-1** |
+| วันที่ออกเวอร์ชัน | 2026-12-30 |
 | แหล่งความจริงของเวอร์ชัน | ไฟล์ `VERSION` ที่ราก project (บรรทัดเดียว) |
 | ฟังก์ชันอ่านเวอร์ชัน | `appVersion()` ใน `src/functions.php` |
 | จุดที่แสดงเวอร์ชันใน UI | แถบเมนูด้านข้าง (`src/header.php`), หน้า login/auth (`src/auth_layout.php`), หน้าสุขภาพระบบ (`public/pm/settings/health.php`) |
@@ -69,6 +69,15 @@
 ---
 
 ## 3. ประวัติการพัฒนาแยกตามเวอร์ชัน (Changelog)
+
+### [20261230-1] - 2026-12-30
+
+ยกระดับสิทธิ์ RBAC 3 ระดับและสิทธิ์รายคลังแบบเข้มงวด เพิ่มระบบอัปโหลดรูปโปรไฟล์ผู้ใช้เก็บในฐานข้อมูล (BLOB) และปรับโฉมเมนูมือถือแบบ Curved-Notch Bottom Dock พร้อม PWA `knhre-v3`
+
+- **ระบบ RBAC 3 ระดับและสิทธิ์รายคลังเข้มงวด (`public/roles.php`, `src/modules/shared/rbac_admin.php`, `public/pm/inventory/warehouse.php`)**: เพิ่มหน้าบริหารบทบาทและสิทธิ์ 3 ระดับ (`roles`, `permissions`, `user_warehouses`), แยกเมนูคลังตามสิทธิ์ผู้ใช้จริงใน `nav.php`, เสริมการตรวจสิทธิ์ครบทุกหน้าคลังวัสดุและจุดเชื่อมต่อสำคัญ (ผ่าน `verify_warehouse_rbac_strict` 34/34, `verify_rbac_admin` 23/23, `verify_rbac_hardening` 31/31)
+- **รูปโปรไฟล์ผู้ใช้แบบ BLOB (`public/avatar.php`, `src/functions.php`, `public/users.php`, `public/profile.php`, `src/header.php`, `DB/install.sql`)**: เพิ่มการอัปโหลด/พรีวิว/ลบรูปโปรไฟล์ผู้ใช้ ครอปจัตุรัส `256x256px` ผ่าน GD เก็บเป็น `LONGBLOB` ใน `attachments` + `attachment_blobs` เสิร์ฟผ่าน `avatar.php` พร้อม `ETag` และแสดงผลในหน้าจัดการผู้ใช้ โปรไฟล์ แถบด้านบน และ Sidebar
+- **เมนูมือถือแบบแอปเต็มจอและ PWA `knhre-v3` (`src/footer.php`, `src/header.php`, `public/assets/css/kit.css`, `public/manifest.json`, `public/sw.js`)**: เพิ่ม Curved-Notch Bottom Navigation Dock พร้อมปุ่มลอยตรงกลาง `+` (Quick Action Sheet) และปุ่มเปิดลิ้นชักเมนูทั้งหมด, ซ่อนแถบบนและปุ่มเลื่อนขึ้นบนที่บังจอบนมือถือ, สร้างไอคอน `pwa-192.png` / `pwa-512.png` ตรงสเปก Chrome และอัปเกรด `sw.js` เป็น `knhre-v3` (Network-First สำหรับ CSS/JS)
+- **แก้ไขจุดบกพร่อง UI**: ป้องกัน `FlFilePicker` แปลงช่อง `.swal2-file` ที่ซ่อนใน SweetAlert2, แก้ข้อความ "ระบบพัสดุ" ล้นและแถบเลื่อนแนวนอนในโหมดย่อ Sidebar (`.fl-side-mini`)
 
 ### [20261228-4] - 2026-12-28
 
