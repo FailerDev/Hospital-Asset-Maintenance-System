@@ -6,6 +6,7 @@
     "start_url": "index",
     "scope": "./",
     "display": "standalone",
+    "display_override": ["standalone", "fullscreen"],
     "orientation": "portrait",
     "background_color": "#F6FAFA",
     "theme_color": "#14626B",

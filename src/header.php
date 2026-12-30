@@ -71,13 +71,16 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
     <?php if ($__depth > 0): ?>
     <base href="<?php echo htmlspecialchars($__baseHref, ENT_QUOTES, 'UTF-8'); ?>">
     <?php endif; ?>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title><?php echo htmlspecialchars($hospitalName, ENT_QUOTES, 'UTF-8'); ?> · <?php echo htmlspecialchars(strip_tags($pageTitle ?? 'ระบบจัดการครุภัณฑ์'), ENT_QUOTES, 'UTF-8'); ?></title>
 
     <link rel="icon" type="image/png" href="<?php echo htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="apple-touch-icon" href="<?php echo htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8'); ?>">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#14626B">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="KNHRE">
     <meta name="application-name" content="KNHRE">
 
@@ -595,6 +598,15 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
 
             <!-- Sidebar Footer Profile -->
             <div class="border-t fl-bd p-2.5 fl-side-footer">
+                <!-- Mobile drawer header utilities (Dark mode + Logout when top bar is hidden on mobile) -->
+                <div class="flex lg:hidden items-center gap-1.5 mb-2">
+                    <button type="button" onclick="document.getElementById('themeToggle')?.click()" class="cc-btn cc-btn-ghost cc-btn-sm flex-1" title="สลับโหมดมืด/สว่าง">
+                        <i class="fa-solid fa-circle-half-stroke text-xs"></i> สลับธีม
+                    </button>
+                    <a href="logout" class="cc-btn cc-btn-ghost cc-btn-sm flex-1" style="color: var(--bad-ink);" title="ออกจากระบบ">
+                        <i class="fa-solid fa-arrow-right-from-bracket text-xs"></i> ออกระบบ
+                    </a>
+                </div>
                 <a href="profile" class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl fl-side-profile-card" style="background: var(--sunken);" title="<?php echo htmlspecialchars($_SESSION['fullname'] ?? 'โปรไฟล์ผู้ใช้', ENT_QUOTES, 'UTF-8'); ?>">
                     <?php if ($__hdrAvatarUrl !== ''): ?>
                     <img src="<?php echo htmlspecialchars($__hdrAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-8 h-8 rounded-full object-cover flex-shrink-0">
