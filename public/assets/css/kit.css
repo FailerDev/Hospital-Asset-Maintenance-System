@@ -232,11 +232,15 @@ input::-ms-clear {
     bottom: 0;
     height: calc(100vh - 68px);
     width: 272px !important;
+    z-index: 45;
     transform: translateX(-100%);
     box-shadow: var(--shadow-hover);
   }
   .fl-side.open {
     transform: translateX(0);
+  }
+  #sidebarBackdrop {
+    z-index: 44 !important;
   }
   .fl-content {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;

@@ -62,19 +62,19 @@
                 <i class="fa-solid fa-house"></i>
                 <span>หน้าหลัก</span>
             </a>
-            <button type="button" id="flMobSearchTrigger" class="fl-mob-dock-item">
-                <i class="fa-solid fa-magnifying-glass"></i>
-                <span>ค้นหา</span>
-            </button>
+            <a href="<?php echo htmlspecialchars($__mobRepHref, ENT_QUOTES, 'UTF-8'); ?>" class="fl-mob-dock-item<?php echo $__mobRepAct ? ' is-active' : ''; ?>">
+                <i class="fa-solid fa-screwdriver-wrench"></i>
+                <span>งานซ่อม</span>
+            </a>
             <div class="fl-mob-fab-wrap">
                 <button type="button" id="flMobFabBtn" class="fl-mob-fab" aria-label="สร้างรายการใหม่" aria-expanded="false" aria-controls="flMobFabSheet">
                     <i class="fa-solid fa-plus"></i>
                 </button>
             </div>
-            <a href="<?php echo htmlspecialchars($__mobRepHref, ENT_QUOTES, 'UTF-8'); ?>" class="fl-mob-dock-item<?php echo $__mobRepAct ? ' is-active' : ''; ?>">
-                <i class="fa-solid fa-screwdriver-wrench"></i>
-                <span>งานซ่อม</span>
-            </a>
+            <button type="button" id="flMobMenuTrigger" class="fl-mob-dock-item" aria-label="เปิดเมนูทั้งหมด">
+                <i class="fa-solid fa-bars"></i>
+                <span>เมนู</span>
+            </button>
             <a href="profile" class="fl-mob-dock-item<?php echo $__mobProfAct ? ' is-active' : ''; ?>">
                 <?php if ($__mobAvUrl !== ''): ?>
                 <img src="<?php echo htmlspecialchars($__mobAvUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="fl-mob-dock-avatar">
@@ -91,7 +91,7 @@
             const fabBtn   = document.getElementById('flMobFabBtn');
             const fabSheet = document.getElementById('flMobFabSheet');
             const backdrop = document.getElementById('flMobFabBackdrop');
-            const srchBtn  = document.getElementById('flMobSearchTrigger');
+            const menuBtn  = document.getElementById('flMobMenuTrigger');
 
             function setFabOpen(open) {
                 if (!fabBtn || !fabSheet || !backdrop) return;
@@ -116,14 +116,17 @@
                     setFabOpen(false);
                 }
             });
-            if (srchBtn) {
-                srchBtn.addEventListener('click', function () {
+            if (menuBtn) {
+                menuBtn.addEventListener('click', function () {
                     setFabOpen(false);
-                    const desktopSearchBtn = document.getElementById('globalSearchBtn') || document.getElementById('openSearchBtn');
-                    if (desktopSearchBtn) {
-                        desktopSearchBtn.click();
+                    const sbToggle = document.getElementById('sidebarToggle');
+                    if (sbToggle) {
+                        sbToggle.click();
                     } else {
-                        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+                        const sb = document.getElementById('appSidebar');
+                        const sbBack = document.getElementById('sidebarBackdrop');
+                        if (sb) sb.classList.toggle('open');
+                        if (sbBack) sbBack.classList.toggle('hidden');
                     }
                 });
             }

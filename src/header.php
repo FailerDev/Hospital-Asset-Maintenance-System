@@ -414,7 +414,7 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
 <body class="fl-page antialiased">
     <!-- ============= Full-Width Sticky Frosted Topbar ============= -->
     <header class="fl-hdr no-print">
-        <button id="sidebarToggle" type="button" class="fl-iconbtn lg:hidden" aria-label="เปิดเมนู">
+        <button id="sidebarToggle" type="button" class="fl-iconbtn hidden" aria-label="เปิดเมนู">
             <i class="fa-solid fa-bars"></i>
         </button>
 
@@ -422,13 +422,17 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
             <span class="fl-logo">
                 <img src="<?php echo htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo">
             </span>
-            <span class="fl-brand-text hidden sm:block">
+            <span class="fl-brand-text hidden lg:block">
                 <b><?php echo htmlspecialchars($hospitalName, ENT_QUOTES, 'UTF-8'); ?></b>
                 <small><?php echo htmlspecialchars($departmentName, ENT_QUOTES, 'UTF-8'); ?></small>
             </span>
+            <span class="fl-brand-text lg:hidden min-w-0">
+                <b class="truncate"><?php echo htmlspecialchars(strip_tags($pageTitle ?? 'ระบบจัดการครุภัณฑ์'), ENT_QUOTES, 'UTF-8'); ?></b>
+                <small class="truncate"><?php echo htmlspecialchars($hospitalName, ENT_QUOTES, 'UTF-8'); ?></small>
+            </span>
         </a>
 
-        <div class="hidden md:flex items-center gap-3 min-w-0 ml-2 pl-4 border-l fl-bd">
+        <div class="hidden lg:flex items-center gap-3 min-w-0 ml-2 pl-4 border-l fl-bd">
             <div class="min-w-0">
                 <h1 class="text-sm font-bold fl-t-strong truncate leading-tight"><?php echo htmlspecialchars(strip_tags($pageTitle ?? 'ระบบจัดการครุภัณฑ์'), ENT_QUOTES, 'UTF-8'); ?></h1>
                 <p class="text-xs fl-t-sub leading-tight"><span id="realTimeClock"><?php echo date('d/m/Y H:i'); ?></span></p>
@@ -473,9 +477,9 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
                 <i class="fa-solid fa-sun theme-icon-light hidden"></i>
             </button>
 
-            <!-- Profile Pill -->
+            <!-- Profile Pill (desktop only; mobile uses bottom dock) -->
             <?php $__hdrAvatarUrl = function_exists('userAvatarUrl') ? userAvatarUrl(function_exists('currentSessionAvatarPath') ? currentSessionAvatarPath() : ($_SESSION['avatar_path'] ?? '')) : ''; ?>
-            <a href="profile" class="hidden sm:inline-flex items-center gap-2 h-[38px] px-3 rounded-full border fl-bd text-xs font-semibold fl-t-strong transition-colors" style="background: var(--surface);" title="โปรไฟล์ผู้ใช้">
+            <a href="profile" class="hidden lg:inline-flex items-center gap-2 h-[38px] px-3 rounded-full border fl-bd text-xs font-semibold fl-t-strong transition-colors" style="background: var(--surface);" title="โปรไฟล์ผู้ใช้">
                 <?php if ($__hdrAvatarUrl !== ''): ?>
                 <img src="<?php echo htmlspecialchars($__hdrAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-6 h-6 rounded-full object-cover flex-shrink-0">
                 <?php else: ?>
@@ -567,7 +571,7 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
                 ?>
 
                 <?php
-                    $adminPages = ['users', 'departments', 'audit_log', 'security', 'settings', 'upgrade'];
+                    $adminPages = ['users', 'roles', 'departments', 'audit_log', 'security', 'settings', 'upgrade'];
                     $adminOpen  = ($__depth === 0) && in_array($current_page, $adminPages, true);
                 ?>
                 <?php if ($isAdmin): ?>
@@ -579,6 +583,7 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
                     <div class="pm-nav-children" id="pm-nav-grp-admin"<?php echo $adminOpen ? '' : ' hidden'; ?>>
                         <?php navItem('settings.php', 'settings', $current_page, 'fa-solid fa-sliders', 'ตั้งค่าระบบ'); ?>
                         <?php navItem('users.php', 'users', $current_page, 'fa-solid fa-users', 'จัดการผู้ใช้'); ?>
+                        <?php navItem('roles.php', 'roles', $current_page, 'fa-solid fa-user-shield', 'บทบาทและสิทธิ์'); ?>
                         <?php navItem('departments.php', 'departments', $current_page, 'fa-solid fa-building', 'จัดการแผนก'); ?>
                         <?php navItem('security.php', 'security', $current_page, 'fa-solid fa-shield-halved', 'ความปลอดภัย'); ?>
                         <?php navItem('upgrade.php', 'upgrade', $current_page, 'fa-solid fa-database', 'ตรวจสอบ DB'); ?>
@@ -618,10 +623,6 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
 
         <!-- Page Content -->
         <main class="fl-content main-content">
-            <!-- Mobile page title -->
-            <div class="md:hidden mb-4">
-                <h1 class="text-lg font-bold fl-t-strong truncate"><?php echo htmlspecialchars(strip_tags($pageTitle ?? 'ระบบจัดการครุภัณฑ์'), ENT_QUOTES, 'UTF-8'); ?></h1>
-            </div>
 
 <script>
 // Sidebar mobile drawer + desktop collapse
