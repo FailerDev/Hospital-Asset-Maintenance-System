@@ -1857,7 +1857,7 @@ if (!function_exists('appVersion')) {
 }
 
 // =============================================================================
-// User Avatar Photo Helpers (256x256 GD center-crop, WebP/JPEG re-encode)
+// User Avatar Photo Helpers (256x256 GD center-crop -> attachment_blobs LONGBLOB)
 // =============================================================================
 
 if (!function_exists('userAvatarDir')) {
@@ -1870,28 +1870,55 @@ if (!function_exists('userAvatarDir')) {
 if (!function_exists('userAvatarUrl')) {
     function userAvatarUrl(?string $avatarPath): string
     {
-        $file = basename(trim((string)$avatarPath));
-        if ($file === '' || !preg_match('/^[a-zA-Z0-9._-]+$/', $file)) {
+        $raw = trim((string)$avatarPath);
+        if ($raw === '') {
             return '';
         }
-        $full = userAvatarDir() . DIRECTORY_SEPARATOR . $file;
-        if (!is_file($full)) {
-            return '';
+        // รูปแบบใหม่: เก็บเป็น BLOB ใน attachment_blobs (token: "blob:{attachment_id}:{sha12}")
+        if (preg_match('/^blob:(\d+):([a-f0-9]{6,64})$/i', $raw, $m)) {
+            return 'avatar.php?id=' . (int)$m[1] . '&v=' . rawurlencode($m[2]);
         }
-        return 'assets/img/uploaded/avatars/' . rawurlencode($file);
+        // Fallback กรณีมีไฟล์เก่าค้างบนดิสก์
+        $file = basename($raw);
+        if ($file !== '' && preg_match('/^[a-zA-Z0-9._-]+$/', $file)) {
+            $full = userAvatarDir() . DIRECTORY_SEPARATOR . $file;
+            if (is_file($full)) {
+                return 'assets/img/uploaded/avatars/' . rawurlencode($file);
+            }
+        }
+        return '';
     }
 }
 
 if (!function_exists('deleteUserAvatar')) {
-    function deleteUserAvatar(?string $oldPath): void
+    function deleteUserAvatar(?string $oldPath, ?int $userId = null): void
     {
-        $file = basename(trim((string)$oldPath));
-        if ($file === '' || !preg_match('/^[a-zA-Z0-9._-]+$/', $file)) {
-            return;
+        global $pdo;
+        $raw = trim((string)$oldPath);
+
+        if ($pdo instanceof PDO) {
+            try {
+                if ($userId !== null && $userId > 0) {
+                    $del = $pdo->prepare("DELETE FROM attachments WHERE entity_type = 'user_avatar' AND entity_id = ?");
+                    $del->execute([$userId]);
+                } elseif (preg_match('/^blob:(\d+):/i', $raw, $m)) {
+                    $del = $pdo->prepare("DELETE FROM attachments WHERE id = ? AND entity_type = 'user_avatar'");
+                    $del->execute([(int)$m[1]]);
+                }
+            } catch (Throwable $e) {
+                error_log('deleteUserAvatar DB cleanup error: ' . $e->getMessage());
+            }
         }
-        $full = userAvatarDir() . DIRECTORY_SEPARATOR . $file;
-        if (is_file($full)) {
-            @unlink($full);
+
+        // ลบไฟล์ดิสก์เก่าถ้ามี
+        if ($raw !== '' && !str_starts_with($raw, 'blob:')) {
+            $file = basename($raw);
+            if ($file !== '' && preg_match('/^[a-zA-Z0-9._-]+$/', $file)) {
+                $full = userAvatarDir() . DIRECTORY_SEPARATOR . $file;
+                if (is_file($full)) {
+                    @unlink($full);
+                }
+            }
         }
     }
 }
@@ -1899,6 +1926,11 @@ if (!function_exists('deleteUserAvatar')) {
 if (!function_exists('saveUserAvatar')) {
     function saveUserAvatar(int $userId, array $file, ?string $oldPath = null): string
     {
+        global $pdo;
+        if (!($pdo instanceof PDO)) {
+            throw new RuntimeException('ไม่สามารถเชื่อมต่อฐานข้อมูลเพื่อบันทึกรูปโปรไฟล์ได้');
+        }
+
         $err = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
         if ($err !== UPLOAD_ERR_OK) {
             throw new RuntimeException('อัปโหลดรูปโปรไฟล์ไม่สำเร็จ กรุณาลองใหม่');
@@ -1924,14 +1956,9 @@ if (!function_exists('saveUserAvatar')) {
             throw new RuntimeException('ไฟล์รูปภาพไม่ถูกต้องหรือเสียหาย');
         }
 
-        $dir = userAvatarDir();
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-            throw new RuntimeException('ไม่สามารถสร้างโฟลเดอร์เก็บรูปโปรไฟล์ได้');
-        }
-
-        $rand = bin2hex(random_bytes(6));
-        $ext  = 'jpg';
-        $destFile = '';
+        $finalBytes = null;
+        $finalMime  = $mime;
+        $finalExt   = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? 'jpg';
 
         if (function_exists('imagecreatetruecolor')) {
             $src = null;
@@ -1958,39 +1985,97 @@ if (!function_exists('saveUserAvatar')) {
                 imagefilledrectangle($dst, 0, 0, $target, $target, $transparent);
                 imagecopyresampled($dst, $src, 0, 0, $srcX, $srcY, $target, $target, $side, $side);
 
+                ob_start();
                 if (function_exists('imagewebp')) {
-                    $ext = 'webp';
-                    $destFile = "u_{$userId}_{$rand}.{$ext}";
-                    $ok = @imagewebp($dst, $dir . DIRECTORY_SEPARATOR . $destFile, 84);
+                    $ok = @imagewebp($dst, null, 84);
+                    $finalMime = 'image/webp';
+                    $finalExt  = 'webp';
                 } else {
-                    $ext = 'jpg';
-                    $destFile = "u_{$userId}_{$rand}.{$ext}";
-                    $ok = @imagejpeg($dst, $dir . DIRECTORY_SEPARATOR . $destFile, 86);
+                    $ok = @imagejpeg($dst, null, 86);
+                    $finalMime = 'image/jpeg';
+                    $finalExt  = 'jpg';
                 }
+                $captured = ob_get_clean();
 
                 imagedestroy($src);
                 imagedestroy($dst);
 
-                if (!$ok) {
-                    throw new RuntimeException('ไม่สามารถบันทึกรูปโปรไฟล์ลงเซิร์ฟเวอร์ได้');
+                if ($ok && is_string($captured) && $captured !== '') {
+                    $finalBytes = $captured;
                 }
             }
         }
 
-        if ($destFile === '') {
-            $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
-            $ext = $extMap[$mime] ?? 'jpg';
-            $destFile = "u_{$userId}_{$rand}.{$ext}";
-            if (!@move_uploaded_file($tmp, $dir . DIRECTORY_SEPARATOR . $destFile)) {
-                throw new RuntimeException('ไม่สามารถย้ายไฟล์รูปโปรไฟล์ได้');
+        if ($finalBytes === null) {
+            $rawBytes = @file_get_contents($tmp);
+            if ($rawBytes === false || $rawBytes === '') {
+                throw new RuntimeException('ไม่สามารถอ่านไฟล์รูปโปรไฟล์ได้');
+            }
+            $finalBytes = $rawBytes;
+        }
+
+        $finalSize  = strlen($finalBytes);
+        $sha256     = hash('sha256', $finalBytes);
+        $storedName = 'u_' . $userId . '_' . bin2hex(random_bytes(8)) . '.' . $finalExt;
+        $origName   = basename((string)($file['name'] ?? ('avatar.' . $finalExt)));
+        if (mb_strlen($origName, 'UTF-8') > 200) {
+            $origName = 'avatar.' . $finalExt;
+        }
+        $uploadedBy = !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : $userId;
+
+        if (function_exists('attachmentCheckMaxAllowedPacket')) {
+            attachmentCheckMaxAllowedPacket($pdo, $finalSize);
+        }
+
+        $startedTx = !$pdo->inTransaction();
+        if ($startedTx) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $delOld = $pdo->prepare("DELETE FROM attachments WHERE entity_type = 'user_avatar' AND entity_id = ?");
+            $delOld->execute([$userId]);
+
+            $insMeta = $pdo->prepare(
+                "INSERT INTO attachments
+                    (entity_type, entity_id, original_name, stored_name, mime_type, size_bytes, sha256, uploaded_by)
+                 VALUES ('user_avatar', ?, ?, ?, ?, ?, ?, ?)"
+            );
+            $insMeta->execute([
+                $userId,
+                $origName,
+                $storedName,
+                $finalMime,
+                $finalSize,
+                $sha256,
+                $uploadedBy,
+            ]);
+            $attachmentId = (int)$pdo->lastInsertId();
+
+            $insBlob = $pdo->prepare("INSERT INTO attachment_blobs (attachment_id, content) VALUES (?, ?)");
+            $insBlob->bindValue(1, $attachmentId, PDO::PARAM_INT);
+            $insBlob->bindValue(2, $finalBytes, PDO::PARAM_LOB);
+            $insBlob->execute();
+
+            if ($startedTx) {
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('saveUserAvatar BLOB error: ' . $e->getMessage());
+            throw new RuntimeException('ไม่สามารถบันทึกรูปโปรไฟล์ลงฐานข้อมูลได้');
+        }
+
+        // ลบไฟล์ดิสก์เก่าถ้าเคยมี
+        if ($oldPath !== null && $oldPath !== '' && !str_starts_with($oldPath, 'blob:')) {
+            $legacyFile = userAvatarDir() . DIRECTORY_SEPARATOR . basename($oldPath);
+            if (is_file($legacyFile)) {
+                @unlink($legacyFile);
             }
         }
 
-        if ($oldPath !== null && $oldPath !== '' && basename($oldPath) !== $destFile) {
-            deleteUserAvatar($oldPath);
-        }
-
-        return $destFile;
+        return 'blob:' . $attachmentId . ':' . substr($sha256, 0, 12);
     }
 }
 

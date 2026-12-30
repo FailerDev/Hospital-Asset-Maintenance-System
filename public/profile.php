@@ -165,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['action'] ?? '') === 'remove
     if (!verifyCsrfToken()) {
         $error = "Token ความปลอดภัยไม่ถูกต้อง กรุณาลองใหม่";
     } else {
-        deleteUserAvatar($user['avatar_path'] ?? null);
+        deleteUserAvatar($user['avatar_path'] ?? null, (int)$_SESSION['user_id']);
         $pdo->prepare("UPDATE users SET avatar_path = NULL WHERE id = ?")->execute([(int)$_SESSION['user_id']]);
         $_SESSION['avatar_path'] = '';
         $user['avatar_path']     = null;

@@ -1,12 +1,14 @@
 <?php
 require_once __DIR__ . '/../src/init.php';
+require_once __DIR__ . '/../src/modules/shared/rbac_admin.php';
+require_once __DIR__ . '/../src/modules/inventory/warehouses.php';
 
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=UTF-8');
 
-// 1) ต้อง login + เป็น admin
-if (!isLoggedIn() || !isAdmin()) {
+// 1) ต้อง login + มีสิทธิ์จัดการผู้ใช้
+if (!isLoggedIn() || (!can('system.user.manage') && !isAdmin())) {
     http_response_code(403);
-    echo json_encode(['success' => false, 'message' => 'ไม่มีสิทธิ์']);
+    echo json_encode(['success' => false, 'message' => 'ไม่มีสิทธิ์'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 
@@ -61,6 +63,140 @@ $parseCidHash = function (string $raw): array {
 };
 
 try {
+    if ($action === 'get_user_access') {
+        $user_id = (int)($_POST['user_id'] ?? 0);
+        if ($user_id <= 0) {
+            echo json_encode(['success' => false, 'message' => 'ข้อมูลผู้ใช้ไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $uStmt = $pdo->prepare("SELECT id, username, fullname, position, department, status FROM users WHERE id = ? LIMIT 1");
+        $uStmt->execute([$user_id]);
+        $targetUser = $uStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$targetUser) {
+            echo json_encode(['success' => false, 'message' => 'ไม่พบผู้ใช้ในระบบ'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $matrix = rbacGetUserEffectiveMatrix($user_id);
+        $allWhs = warehouseList(['active_only' => true]);
+        $uWhs   = userWarehouseGrants($user_id, true);
+
+        echo json_encode([
+            'success'         => true,
+            'user'            => $targetUser,
+            'all_roles'       => rbacListRolesWithCounts(),
+            'user_roles'      => userRoleCodes($user_id),
+            'modules'         => $matrix['modules'] ?? [],
+            'overrides'       => $matrix['overrides'] ?? [],
+            'all_warehouses'  => $allWhs,
+            'user_warehouses' => $uWhs,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'update_roles') {
+        $user_id = (int)($_POST['user_id'] ?? 0);
+        if ($user_id <= 0) {
+            echo json_encode(['success' => false, 'message' => 'ข้อมูลผู้ใช้ไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $rawRoles = $_POST['roles'] ?? [];
+        if (is_string($rawRoles)) {
+            $decoded = json_decode($rawRoles, true);
+            $roleCodes = is_array($decoded) ? $decoded : [];
+        } elseif (is_array($rawRoles)) {
+            $roleCodes = $rawRoles;
+        } else {
+            $roleCodes = [];
+        }
+        $roleCodes = array_values(array_unique(array_filter(array_map(fn($v) => trim((string)$v), $roleCodes), fn($v) => $v !== '')));
+
+        rbacSetUserRoles($user_id, $roleCodes, (int)$_SESSION['user_id']);
+        error_log("user_action: admin {$_SESSION['user_id']} set user {$user_id} roles -> " . implode(',', $roleCodes));
+        echo json_encode([
+            'success'    => true,
+            'message'    => 'บันทึกบทบาทผู้ใช้เรียบร้อยแล้ว',
+            'user_roles' => userRoleCodes($user_id),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'save_user_overrides') {
+        $user_id = (int)($_POST['user_id'] ?? 0);
+        if ($user_id <= 0) {
+            echo json_encode(['success' => false, 'message' => 'ข้อมูลผู้ใช้ไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $rawOv = $_POST['overrides'] ?? '[]';
+        $overrides = is_string($rawOv) ? json_decode($rawOv, true) : $rawOv;
+        if (!is_array($overrides)) {
+            echo json_encode(['success' => false, 'message' => 'รูปแบบข้อมูลสิทธิ์เฉพาะรายบุคคลไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        rbacSaveUserOverrides($user_id, $overrides, (int)$_SESSION['user_id']);
+        error_log("user_action: admin {$_SESSION['user_id']} saved user {$user_id} permission overrides");
+        echo json_encode([
+            'success' => true,
+            'message' => 'บันทึกสิทธิ์เฉพาะรายบุคคลเรียบร้อยแล้ว',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'save_user_warehouses') {
+        $user_id = (int)($_POST['user_id'] ?? 0);
+        if ($user_id <= 0) {
+            echo json_encode(['success' => false, 'message' => 'ข้อมูลผู้ใช้ไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $rawWh = $_POST['warehouses'] ?? '[]';
+        $whList = is_string($rawWh) ? json_decode($rawWh, true) : $rawWh;
+        if (!is_array($whList)) {
+            echo json_encode(['success' => false, 'message' => 'รูปแบบข้อมูลสิทธิ์ประจำคลังไม่ถูกต้อง'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $actorId = (int)$_SESSION['user_id'];
+        $existingGrants = userWarehouseGrants($user_id, true);
+        $submittedMap = [];
+        foreach ($whList as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $wid = (int)($row['warehouse_id'] ?? 0);
+            if ($wid <= 0) {
+                continue;
+            }
+            $submittedMap[$wid] = [
+                'access_level'     => trim((string)($row['access_level'] ?? 'operator')),
+                'can_receive'      => !empty($row['can_receive']) ? 1 : 0,
+                'can_issue'        => !empty($row['can_issue']) ? 1 : 0,
+                'can_approve'      => !empty($row['can_approve']) ? 1 : 0,
+                'can_count'        => !empty($row['can_count']) ? 1 : 0,
+                'can_close_period' => !empty($row['can_close_period']) ? 1 : 0,
+                'is_default'       => !empty($row['is_default']) ? 1 : 0,
+            ];
+        }
+
+        $pdo->beginTransaction();
+        foreach (array_keys($existingGrants) as $oldWid) {
+            if (!isset($submittedMap[(int)$oldWid])) {
+                userWarehouseRevoke($user_id, (int)$oldWid, $actorId);
+            }
+        }
+        foreach ($submittedMap as $wid => $perms) {
+            userWarehouseAssign($user_id, (int)$wid, $perms, $actorId);
+        }
+        $pdo->commit();
+
+        error_log("user_action: admin {$actorId} saved user {$user_id} warehouse grants (" . count($submittedMap) . " warehouses)");
+        echo json_encode([
+            'success'         => true,
+            'message'         => 'บันทึกสิทธิ์ประจำคลังวัสดุเรียบร้อยแล้ว',
+            'user_warehouses' => userWarehouseGrants($user_id, true),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     if ($action === 'update_status') {
         $user_id = (int)($_POST['user_id'] ?? 0);
         $requireOtherUser($user_id);
@@ -163,7 +299,7 @@ try {
                 exit;
             }
         } elseif ($removeAvatar && $oldAvatarPath !== null && $oldAvatarPath !== '') {
-            deleteUserAvatar($oldAvatarPath);
+            deleteUserAvatar($oldAvatarPath, $user_id);
             $newAvatarPath = null;
             $avatarChanged = true;
         }
@@ -327,6 +463,11 @@ try {
     }
 
     echo json_encode(['success' => false, 'message' => 'คำสั่งไม่ถูกต้อง']);
+} catch (InvalidArgumentException | RuntimeException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
     // Throwable ไม่ใช่แค่ PDOException — assignRoleByCode() โยน InvalidArgumentException
     // ถ้ารหัสบทบาทไม่มีจริง ต้องไม่ปล่อยให้ fatal error หลุดไปหา caller ที่รอ JSON
@@ -334,5 +475,5 @@ try {
         $pdo->rollBack();
     }
     error_log("user_action DB error: " . $e->getMessage());
-    echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการบันทึก กรุณาลองใหม่']);
+    echo json_encode(['success' => false, 'message' => 'เกิดข้อผิดพลาดในการบันทึก กรุณาลองใหม่'], JSON_UNESCAPED_UNICODE);
 }
