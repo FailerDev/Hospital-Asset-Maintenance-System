@@ -1340,6 +1340,13 @@ input::-ms-clear {
   margin: 6px 0 0 !important;
   padding: 0 !important;
   overflow: visible !important;
+  position: relative !important;
+  z-index: 20 !important;
+}
+
+.swal2-actions {
+  position: relative !important;
+  z-index: 1 !important;
 }
 
 .swal2-input,
