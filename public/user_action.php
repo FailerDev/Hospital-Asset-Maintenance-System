@@ -146,6 +146,28 @@ try {
             }
         }
 
+        $oldAvatarStmt = $pdo->prepare("SELECT avatar_path FROM users WHERE id = ? LIMIT 1");
+        $oldAvatarStmt->execute([$user_id]);
+        $oldAvatarPath = $oldAvatarStmt->fetchColumn();
+        $oldAvatarPath = ($oldAvatarPath !== false && $oldAvatarPath !== null) ? (string)$oldAvatarPath : null;
+
+        $removeAvatar = (($_POST['remove_avatar'] ?? '') === '1');
+        $newAvatarPath = null;
+        $avatarChanged = false;
+        if (!empty($_FILES['avatar']) && (int)($_FILES['avatar']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            try {
+                $newAvatarPath = saveUserAvatar($user_id, $_FILES['avatar'], $oldAvatarPath);
+                $avatarChanged = true;
+            } catch (RuntimeException $avErr) {
+                echo json_encode(['success' => false, 'message' => $avErr->getMessage()]);
+                exit;
+            }
+        } elseif ($removeAvatar && $oldAvatarPath !== null && $oldAvatarPath !== '') {
+            deleteUserAvatar($oldAvatarPath);
+            $newAvatarPath = null;
+            $avatarChanged = true;
+        }
+
         $setParts = ['fullname = ?', 'position = ?', 'department = ?', 'department_id = ?', 'phone = ?'];
         $params   = [$fullname, $position, $department, $department_id, $phone ?: null];
         if ($new_password !== '') {
@@ -155,6 +177,10 @@ try {
         if ($hashCid !== null) {
             $setParts[] = 'hash_cid = ?';
             $params[]   = $hashCid;
+        }
+        if ($avatarChanged) {
+            $setParts[] = 'avatar_path = ?';
+            $params[]   = $newAvatarPath;
         }
         $params[] = $user_id;
         $stmt = $pdo->prepare("UPDATE users SET " . implode(', ', $setParts) . " WHERE id = ?");
@@ -166,9 +192,14 @@ try {
             $_SESSION['department']    = $department;
             $_SESSION['department_id'] = $department_id;
             $_SESSION['phone']         = $phone ?: null;
+            if ($avatarChanged) {
+                $_SESSION['avatar_path'] = $newAvatarPath ?? '';
+            }
         }
 
-        $extraNote = ($new_password !== '' ? ' + รีเซ็ตรหัสผ่าน' : '') . ($hashCid !== null ? ' + อัปเดต CID' : '');
+        $extraNote = ($new_password !== '' ? ' + รีเซ็ตรหัสผ่าน' : '')
+                   . ($hashCid !== null ? ' + อัปเดต CID' : '')
+                   . ($avatarChanged ? ($newAvatarPath ? ' + อัปเดตรูปโปรไฟล์' : ' + ลบรูปโปรไฟล์') : '');
         error_log("user_action: admin {$_SESSION['user_id']} updated profile user {$user_id} ({$fullname}, dept_id={$department_id}{$extraNote})");
         logAudit('update_user_profile', 'user', $user_id, "แก้ไขข้อมูลผู้ใช้ {$fullname} (แผนก={$department}){$extraNote}");
         echo json_encode(['success' => true, 'message' => 'บันทึกข้อมูลผู้ใช้เรียบร้อยแล้ว']);
@@ -280,6 +311,15 @@ try {
         $newId = (int)$pdo->lastInsertId();
         assignRoleByCode($pdo, $newId, $role);
         $pdo->commit();
+
+        if (!empty($_FILES['avatar']) && (int)($_FILES['avatar']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            try {
+                $avFile = saveUserAvatar($newId, $_FILES['avatar'], null);
+                $pdo->prepare("UPDATE users SET avatar_path = ? WHERE id = ?")->execute([$avFile, $newId]);
+            } catch (RuntimeException $avErr) {
+                error_log("user_action: avatar upload skipped on create user {$newId}: " . $avErr->getMessage());
+            }
+        }
         error_log("user_action: admin {$_SESSION['user_id']} created user {$newId} ({$username}, role={$role}, status={$status}, dept_id={$department_id})");
         logAudit('create_user', 'user', $newId, "เพิ่มผู้ใช้ {$username} (role={$role}, แผนก={$department})");
         echo json_encode(['success' => true, 'message' => 'เพิ่มผู้ใช้เรียบร้อยแล้ว']);

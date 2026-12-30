@@ -141,6 +141,39 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['action'] ?? '') === '2fa_re
     }
 }
 
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['action'] ?? '') === 'upload_avatar') {
+    if (!verifyCsrfToken()) {
+        $error = "Token ความปลอดภัยไม่ถูกต้อง กรุณาลองใหม่";
+    } else {
+        try {
+            $newAvatar = saveUserAvatar((int)$_SESSION['user_id'], $_FILES['avatar'] ?? [], $user['avatar_path'] ?? null);
+            $pdo->prepare("UPDATE users SET avatar_path = ? WHERE id = ?")->execute([$newAvatar, (int)$_SESSION['user_id']]);
+            $_SESSION['avatar_path'] = $newAvatar;
+            $user['avatar_path']     = $newAvatar;
+            logAudit('update_avatar', 'user', (int)$_SESSION['user_id'], 'อัปโหลดรูปโปรไฟล์');
+            $success = "อัปโหลดรูปโปรไฟล์เรียบร้อยแล้ว";
+        } catch (RuntimeException $e) {
+            $error = $e->getMessage();
+        } catch (Throwable $e) {
+            error_log("Avatar upload error: " . $e->getMessage());
+            $error = "ไม่สามารถอัปโหลดรูปโปรไฟล์ได้ กรุณาลองใหม่";
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['action'] ?? '') === 'remove_avatar') {
+    if (!verifyCsrfToken()) {
+        $error = "Token ความปลอดภัยไม่ถูกต้อง กรุณาลองใหม่";
+    } else {
+        deleteUserAvatar($user['avatar_path'] ?? null);
+        $pdo->prepare("UPDATE users SET avatar_path = NULL WHERE id = ?")->execute([(int)$_SESSION['user_id']]);
+        $_SESSION['avatar_path'] = '';
+        $user['avatar_path']     = null;
+        logAudit('remove_avatar', 'user', (int)$_SESSION['user_id'], 'ลบรูปโปรไฟล์');
+        $success = "ลบรูปโปรไฟล์เรียบร้อยแล้ว";
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['action'] ?? 'update_profile') === 'update_profile') {
     if (!verifyCsrfToken()) {
         $error = "Token ความปลอดภัยไม่ถูกต้อง กรุณาลองใหม่";
@@ -236,11 +269,36 @@ include __DIR__ . '/../src/header.php';
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="lg:col-span-1 fl-box p-6 h-fit">
+            <?php $myAvatarUrl = userAvatarUrl($user['avatar_path'] ?? null); ?>
             <div class="flex flex-col items-center text-center">
-                <div class="w-20 h-20 rounded-2xl fl-grad flex items-center justify-center text-2xl font-bold shadow-card">
+                <div class="w-20 h-20 rounded-2xl overflow-hidden fl-grad flex items-center justify-center text-2xl font-bold shadow-card border fl-bd">
+                    <?php if ($myAvatarUrl !== ''): ?>
+                    <img src="<?php echo htmlspecialchars($myAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-full h-full object-cover">
+                    <?php else: ?>
                     <?php echo htmlspecialchars(mb_substr($user['fullname'] ?? '?', 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
+                    <?php endif; ?>
                 </div>
-                <h3 class="mt-4 text-lg font-bold fl-t-strong"><?php echo htmlspecialchars($user['fullname'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                <div class="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                    <form method="POST" enctype="multipart/form-data" id="profileAvatarForm" class="inline-flex">
+                        <?php echo csrfField(); ?>
+                        <input type="hidden" name="action" value="upload_avatar">
+                        <label for="profileAvatarInput" class="cc-btn cc-btn-ghost cc-btn-sm cursor-pointer">
+                            <i class="fa-solid fa-camera text-[10px]"></i> เปลี่ยนรูปโปรไฟล์
+                        </label>
+                        <input type="file" name="avatar" id="profileAvatarInput" accept="image/jpeg,image/png,image/webp" data-fl-file-skip="1" class="hidden" onchange="if(this.files&&this.files[0])this.form.submit();">
+                    </form>
+                    <?php if ($myAvatarUrl !== ''): ?>
+                    <form method="POST" class="inline-flex" onsubmit="return confirm('ต้องการลบรูปโปรไฟล์นี้ใช่หรือไม่?');">
+                        <?php echo csrfField(); ?>
+                        <input type="hidden" name="action" value="remove_avatar">
+                        <button type="submit" class="cc-btn cc-btn-ghost cc-btn-sm" style="color:var(--bad-ink);">
+                            <i class="fa-solid fa-trash-can text-[10px]"></i> ลบรูป
+                        </button>
+                    </form>
+                    <?php endif; ?>
+                </div>
+                <p class="text-[11px] fl-t-sub mt-1">JPG, PNG, WEBP ไม่เกิน 3 MB</p>
+                <h3 class="mt-3 text-lg font-bold fl-t-strong"><?php echo htmlspecialchars($user['fullname'], ENT_QUOTES, 'UTF-8'); ?></h3>
                 <p class="text-sm fl-t-sub">@<?php echo htmlspecialchars($user['username'], ENT_QUOTES, 'UTF-8'); ?></p>
 
                 <div class="mt-4 flex flex-wrap justify-center gap-1.5">

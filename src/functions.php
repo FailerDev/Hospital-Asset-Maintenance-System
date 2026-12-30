@@ -1855,4 +1855,167 @@ if (!function_exists('appVersion')) {
         return $cached;
     }
 }
+
+// =============================================================================
+// User Avatar Photo Helpers (256x256 GD center-crop, WebP/JPEG re-encode)
+// =============================================================================
+
+if (!function_exists('userAvatarDir')) {
+    function userAvatarDir(): string
+    {
+        return __DIR__ . '/../public/assets/img/uploaded/avatars';
+    }
+}
+
+if (!function_exists('userAvatarUrl')) {
+    function userAvatarUrl(?string $avatarPath): string
+    {
+        $file = basename(trim((string)$avatarPath));
+        if ($file === '' || !preg_match('/^[a-zA-Z0-9._-]+$/', $file)) {
+            return '';
+        }
+        $full = userAvatarDir() . DIRECTORY_SEPARATOR . $file;
+        if (!is_file($full)) {
+            return '';
+        }
+        return 'assets/img/uploaded/avatars/' . rawurlencode($file);
+    }
+}
+
+if (!function_exists('deleteUserAvatar')) {
+    function deleteUserAvatar(?string $oldPath): void
+    {
+        $file = basename(trim((string)$oldPath));
+        if ($file === '' || !preg_match('/^[a-zA-Z0-9._-]+$/', $file)) {
+            return;
+        }
+        $full = userAvatarDir() . DIRECTORY_SEPARATOR . $file;
+        if (is_file($full)) {
+            @unlink($full);
+        }
+    }
+}
+
+if (!function_exists('saveUserAvatar')) {
+    function saveUserAvatar(int $userId, array $file, ?string $oldPath = null): string
+    {
+        $err = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($err !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('อัปโหลดรูปโปรไฟล์ไม่สำเร็จ กรุณาลองใหม่');
+        }
+        $tmp = (string)($file['tmp_name'] ?? '');
+        if ($tmp === '' || !is_uploaded_file($tmp)) {
+            throw new RuntimeException('ไม่พบไฟล์รูปภาพที่อัปโหลด');
+        }
+        $size = (int)($file['size'] ?? 0);
+        if ($size <= 0 || $size > 3 * 1024 * 1024) {
+            throw new RuntimeException('รูปโปรไฟล์ต้องมีขนาดไม่เกิน 3 MB');
+        }
+
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime  = (string)$finfo->file($tmp);
+        $allowed = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!in_array($mime, $allowed, true)) {
+            throw new RuntimeException('รองรับเฉพาะไฟล์รูปภาพ JPG, PNG หรือ WEBP เท่านั้น');
+        }
+
+        $info = @getimagesize($tmp);
+        if (!$info || empty($info[0]) || empty($info[1])) {
+            throw new RuntimeException('ไฟล์รูปภาพไม่ถูกต้องหรือเสียหาย');
+        }
+
+        $dir = userAvatarDir();
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            throw new RuntimeException('ไม่สามารถสร้างโฟลเดอร์เก็บรูปโปรไฟล์ได้');
+        }
+
+        $rand = bin2hex(random_bytes(6));
+        $ext  = 'jpg';
+        $destFile = '';
+
+        if (function_exists('imagecreatetruecolor')) {
+            $src = null;
+            if ($mime === 'image/jpeg' && function_exists('imagecreatefromjpeg')) {
+                $src = @imagecreatefromjpeg($tmp);
+            } elseif ($mime === 'image/png' && function_exists('imagecreatefrompng')) {
+                $src = @imagecreatefrompng($tmp);
+            } elseif ($mime === 'image/webp' && function_exists('imagecreatefromwebp')) {
+                $src = @imagecreatefromwebp($tmp);
+            }
+
+            if ($src) {
+                $w = imagesx($src);
+                $h = imagesy($src);
+                $side = min($w, $h);
+                $srcX = (int)floor(($w - $side) / 2);
+                $srcY = (int)floor(($h - $side) / 2);
+                $target = 256;
+
+                $dst = imagecreatetruecolor($target, $target);
+                imagealphablending($dst, false);
+                imagesavealpha($dst, true);
+                $transparent = imagecolorallocatealpha($dst, 255, 255, 255, 127);
+                imagefilledrectangle($dst, 0, 0, $target, $target, $transparent);
+                imagecopyresampled($dst, $src, 0, 0, $srcX, $srcY, $target, $target, $side, $side);
+
+                if (function_exists('imagewebp')) {
+                    $ext = 'webp';
+                    $destFile = "u_{$userId}_{$rand}.{$ext}";
+                    $ok = @imagewebp($dst, $dir . DIRECTORY_SEPARATOR . $destFile, 84);
+                } else {
+                    $ext = 'jpg';
+                    $destFile = "u_{$userId}_{$rand}.{$ext}";
+                    $ok = @imagejpeg($dst, $dir . DIRECTORY_SEPARATOR . $destFile, 86);
+                }
+
+                imagedestroy($src);
+                imagedestroy($dst);
+
+                if (!$ok) {
+                    throw new RuntimeException('ไม่สามารถบันทึกรูปโปรไฟล์ลงเซิร์ฟเวอร์ได้');
+                }
+            }
+        }
+
+        if ($destFile === '') {
+            $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            $ext = $extMap[$mime] ?? 'jpg';
+            $destFile = "u_{$userId}_{$rand}.{$ext}";
+            if (!@move_uploaded_file($tmp, $dir . DIRECTORY_SEPARATOR . $destFile)) {
+                throw new RuntimeException('ไม่สามารถย้ายไฟล์รูปโปรไฟล์ได้');
+            }
+        }
+
+        if ($oldPath !== null && $oldPath !== '' && basename($oldPath) !== $destFile) {
+            deleteUserAvatar($oldPath);
+        }
+
+        return $destFile;
+    }
+}
+
+if (!function_exists('currentSessionAvatarPath')) {
+    function currentSessionAvatarPath(): string
+    {
+        if (empty($_SESSION['user_id'])) {
+            return '';
+        }
+        if (array_key_exists('avatar_path', $_SESSION)) {
+            return (string)($_SESSION['avatar_path'] ?? '');
+        }
+        global $pdo;
+        if ($pdo instanceof PDO) {
+            try {
+                $stmt = $pdo->prepare("SELECT avatar_path FROM users WHERE id = ? LIMIT 1");
+                $stmt->execute([(int)$_SESSION['user_id']]);
+                $val = $stmt->fetchColumn();
+                $_SESSION['avatar_path'] = ($val !== false && $val !== null) ? (string)$val : '';
+                return $_SESSION['avatar_path'];
+            } catch (Throwable $e) {
+                $_SESSION['avatar_path'] = '';
+            }
+        }
+        return '';
+    }
+}
 ?>

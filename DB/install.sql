@@ -147,6 +147,7 @@ CREATE TABLE `users` (
   `department` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
   `department_id` int(11) DEFAULT NULL,
   `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `avatar_path` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `status` enum('active','pending','inactive') COLLATE utf8mb4_unicode_ci DEFAULT 'pending',
   `twofa_method` enum('none','totp','line') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'none',
   `twofa_secret` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,

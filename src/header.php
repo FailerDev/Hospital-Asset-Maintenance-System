@@ -474,10 +474,15 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
             </button>
 
             <!-- Profile Pill -->
+            <?php $__hdrAvatarUrl = function_exists('userAvatarUrl') ? userAvatarUrl(function_exists('currentSessionAvatarPath') ? currentSessionAvatarPath() : ($_SESSION['avatar_path'] ?? '')) : ''; ?>
             <a href="profile" class="hidden sm:inline-flex items-center gap-2 h-[38px] px-3 rounded-full border fl-bd text-xs font-semibold fl-t-strong transition-colors" style="background: var(--surface);" title="โปรไฟล์ผู้ใช้">
+                <?php if ($__hdrAvatarUrl !== ''): ?>
+                <img src="<?php echo htmlspecialchars($__hdrAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-6 h-6 rounded-full object-cover flex-shrink-0">
+                <?php else: ?>
                 <span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold" style="background: var(--t-gold); color: var(--k-gold);">
                     <?php echo htmlspecialchars(mb_substr($_SESSION['fullname'] ?? '?', 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
                 </span>
+                <?php endif; ?>
                 <span class="max-w-[130px] truncate"><?php echo htmlspecialchars($_SESSION['fullname'] ?? '', ENT_QUOTES, 'UTF-8'); ?></span>
             </a>
 
@@ -586,9 +591,13 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
             <!-- Sidebar Footer Profile -->
             <div class="border-t fl-bd p-2.5">
                 <div class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl" style="background: var(--sunken);">
+                    <?php if ($__hdrAvatarUrl !== ''): ?>
+                    <img src="<?php echo htmlspecialchars($__hdrAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-8 h-8 rounded-full object-cover flex-shrink-0">
+                    <?php else: ?>
                     <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0" style="background: var(--t-gold); color: var(--k-gold);">
                         <?php echo htmlspecialchars(mb_substr($_SESSION['fullname'] ?? '?', 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
                     </div>
+                    <?php endif; ?>
                     <div class="flex-1 min-w-0 fl-side-profile-info">
                         <p class="text-xs font-semibold fl-t-strong truncate"><?php echo htmlspecialchars($_SESSION['fullname'] ?? '', ENT_QUOTES, 'UTF-8'); ?></p>
                         <p class="text-[11px] fl-t-sub truncate flex items-center gap-1.5">

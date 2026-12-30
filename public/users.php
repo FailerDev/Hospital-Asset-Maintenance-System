@@ -139,13 +139,18 @@ $stats = [
                         $userRoles = userRoleCodes((int)$u['id']) ?: ['staff'];
                         $sm = $statusMeta[$u['status']] ?? ['fl-tone-neutral', $u['status']];
                         $searchBlob = mb_strtolower(($u['fullname'] ?? '') . ' ' . ($u['username'] ?? '') . ' ' . ($u['position'] ?? '') . ' ' . ($u['department'] ?? ''), 'UTF-8');
+                        $uAvatarUrl = userAvatarUrl($u['avatar_path'] ?? null);
                     ?>
                     <tr class="user-row" data-search="<?php echo htmlspecialchars($searchBlob, ENT_QUOTES, 'UTF-8'); ?>" data-status="<?php echo htmlspecialchars($u['status'], ENT_QUOTES, 'UTF-8'); ?>">
                         <td class="whitespace-nowrap">
                             <div class="flex items-center gap-3">
+                                <?php if ($uAvatarUrl !== ''): ?>
+                                <img src="<?php echo htmlspecialchars($uAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-9 h-9 rounded-full object-cover flex-shrink-0 border fl-bd">
+                                <?php else: ?>
                                 <div class="w-9 h-9 rounded-full fl-grad flex items-center justify-center text-xs font-bold flex-shrink-0">
                                     <?php echo htmlspecialchars(mb_substr($u['fullname'] ?? '?', 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
                                 </div>
+                                <?php endif; ?>
                                 <div class="min-w-0">
                                     <p class="text-sm font-semibold fl-t-strong truncate"><?php echo htmlspecialchars($u['fullname'], ENT_QUOTES, 'UTF-8'); ?></p>
                                     <p class="text-xs fl-t-sub truncate">@<?php echo htmlspecialchars($u['username'], ENT_QUOTES, 'UTF-8'); ?></p>
@@ -187,6 +192,7 @@ $stats = [
                                     'department_id' => (int)($u['department_id'] ?? 0),
                                     'phone'         => (string)($u['phone'] ?? ''),
                                     'has_cid'       => !empty($u['hash_cid']),
+                                    'avatar_url'    => $uAvatarUrl,
                                 ], JSON_UNESCAPED_UNICODE);
                                 ?>
                                 <button type="button"
@@ -251,12 +257,17 @@ $stats = [
             $userRoles = userRoleCodes((int)$u['id']) ?: ['staff'];
             $sm = $statusMeta[$u['status']] ?? ['fl-tone-neutral', $u['status']];
             $searchBlob = mb_strtolower(($u['fullname'] ?? '') . ' ' . ($u['username'] ?? '') . ' ' . ($u['position'] ?? '') . ' ' . ($u['department'] ?? ''), 'UTF-8');
+            $uAvatarUrlMob = userAvatarUrl($u['avatar_path'] ?? null);
         ?>
         <div class="fl-box p-4 user-card" data-search="<?php echo htmlspecialchars($searchBlob, ENT_QUOTES, 'UTF-8'); ?>" data-status="<?php echo htmlspecialchars($u['status'], ENT_QUOTES, 'UTF-8'); ?>">
             <div class="flex items-start gap-3 mb-3">
+                <?php if ($uAvatarUrlMob !== ''): ?>
+                <img src="<?php echo htmlspecialchars($uAvatarUrlMob, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-10 h-10 rounded-full object-cover flex-shrink-0 border fl-bd">
+                <?php else: ?>
                 <div class="w-10 h-10 rounded-full fl-grad flex items-center justify-center text-sm font-bold flex-shrink-0">
                     <?php echo htmlspecialchars(mb_substr($u['fullname'] ?? '?', 0, 1, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>
                 </div>
+                <?php endif; ?>
                 <div class="flex-1 min-w-0">
                     <p class="text-sm font-semibold fl-t-strong truncate"><?php echo htmlspecialchars($u['fullname'], ENT_QUOTES, 'UTF-8'); ?></p>
                     <p class="text-xs fl-t-sub truncate">@<?php echo htmlspecialchars($u['username'], ENT_QUOTES, 'UTF-8'); ?></p>
@@ -300,6 +311,7 @@ $stats = [
                 'department_id' => (int)($u['department_id'] ?? 0),
                 'phone'         => (string)($u['phone'] ?? ''),
                 'has_cid'       => !empty($u['hash_cid']),
+                'avatar_url'    => $uAvatarUrlMob,
             ], JSON_UNESCAPED_UNICODE);
             ?>
             <div class="flex flex-wrap gap-1.5 pt-3 border-t fl-bd">
@@ -387,12 +399,12 @@ function escapeHtml(s) {
 }
 
 function postUserAction(body) {
+    const isFormData = (typeof FormData !== 'undefined') && (body instanceof FormData);
     body.append('csrf_token', CSRF_TOKEN);
-    return fetch('user_action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body.toString()
-    })
+    const opts = isFormData
+        ? { method: 'POST', body: body }
+        : { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() };
+    return fetch('user_action', opts)
     .then(r => r.json())
     .then(data => {
         if (data.success) {
@@ -610,14 +622,38 @@ function editUserFromBtn(btn) {
 }
 
 function editUser(u) {
+    const initialChar = escapeHtml((u.fullname || '?').trim().charAt(0) || '?');
+    const hasAvatar   = Boolean(u.avatar_url);
+    let removeAvatarFlag = false;
+
     Swal.fire({
         title: 'แก้ไขข้อมูลผู้ใช้',
-        width: 540,
+        width: 560,
         html: `
             <div class="fl-swal-form">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="fl-swal-userpill"><i class="fa-regular fa-user"></i> @${escapeHtml(u.username || '')}</span>
-                ${u.has_cid ? '<span class="fl-status fl-tone-ok"><i class="fa-solid fa-id-card text-[10px]"></i> ผูก CID แล้ว</span>' : '<span class="fl-status fl-tone-neutral"><i class="fa-solid fa-id-card text-[10px]"></i> ยังไม่ผูก CID</span>'}
+              <div class="flex flex-wrap items-center gap-3 pb-2 border-b fl-bd">
+                <div id="eu_avatar_preview_wrap" class="w-14 h-14 rounded-2xl overflow-hidden fl-grad flex items-center justify-center text-lg font-bold flex-shrink-0 border fl-bd">
+                  ${hasAvatar
+                    ? `<img id="eu_avatar_preview_img" src="${escapeHtml(u.avatar_url)}" alt="" class="w-full h-full object-cover">`
+                    : `<span id="eu_avatar_preview_fallback">${initialChar}</span>`
+                  }
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="fl-swal-userpill"><i class="fa-regular fa-user"></i> @${escapeHtml(u.username || '')}</span>
+                    ${u.has_cid ? '<span class="fl-status fl-tone-ok"><i class="fa-solid fa-id-card text-[10px]"></i> ผูก CID แล้ว</span>' : '<span class="fl-status fl-tone-neutral"><i class="fa-solid fa-id-card text-[10px]"></i> ยังไม่ผูก CID</span>'}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 mt-2">
+                    <label for="eu_avatar_file" class="cc-btn cc-btn-ghost cc-btn-sm cursor-pointer">
+                      <i class="fa-solid fa-camera text-[10px]"></i> เปลี่ยนรูปโปรไฟล์
+                    </label>
+                    <input id="eu_avatar_file" type="file" accept="image/jpeg,image/png,image/webp" data-fl-file-skip="1" class="hidden">
+                    <button type="button" id="eu_avatar_remove_btn" class="cc-btn cc-btn-ghost cc-btn-sm" style="color:var(--bad-ink);${hasAvatar ? '' : 'display:none;'}">
+                      <i class="fa-solid fa-trash-can text-[10px]"></i> ลบรูป
+                    </button>
+                    <span id="eu_avatar_hint" class="text-[11px] fl-t-sub">JPG, PNG, WEBP ไม่เกิน 3 MB</span>
+                  </div>
+                </div>
               </div>
               <div class="fl-swal-field">
                 <label class="fl-swal-label" for="eu_fullname">ชื่อ-นามสกุล *</label>
@@ -653,7 +689,37 @@ function editUser(u) {
         confirmButtonText: 'บันทึก',
         cancelButtonText: 'ยกเลิก',
         focusConfirm: false,
-        didOpen: (popup) => bindDeptCombo(popup),
+        didOpen: (popup) => {
+            bindDeptCombo(popup);
+            const fileInput = popup.querySelector('#eu_avatar_file');
+            const previewWrap = popup.querySelector('#eu_avatar_preview_wrap');
+            const removeBtn = popup.querySelector('#eu_avatar_remove_btn');
+            const hintEl = popup.querySelector('#eu_avatar_hint');
+
+            fileInput && fileInput.addEventListener('change', () => {
+                const f = fileInput.files && fileInput.files[0];
+                if (!f) return;
+                if (f.size > 3 * 1024 * 1024) {
+                    Swal.showValidationMessage('รูปโปรไฟล์ต้องมีขนาดไม่เกิน 3 MB');
+                    fileInput.value = '';
+                    return;
+                }
+                Swal.resetValidationMessage();
+                removeAvatarFlag = false;
+                const url = URL.createObjectURL(f);
+                previewWrap.innerHTML = `<img src="${url}" alt="" class="w-full h-full object-cover">`;
+                if (removeBtn) removeBtn.style.display = '';
+                if (hintEl) hintEl.textContent = f.name;
+            });
+
+            removeBtn && removeBtn.addEventListener('click', () => {
+                removeAvatarFlag = true;
+                if (fileInput) fileInput.value = '';
+                previewWrap.innerHTML = `<span>${initialChar}</span>`;
+                removeBtn.style.display = 'none';
+                if (hintEl) hintEl.textContent = 'จะลบรูปโปรไฟล์เมื่อกดบันทึก';
+            });
+        },
         preConfirm: () => {
             const fullname      = document.getElementById('eu_fullname').value.trim();
             const position      = document.getElementById('eu_position').value.trim();
@@ -661,6 +727,8 @@ function editUser(u) {
             const cid           = document.getElementById('eu_cid').value.trim();
             const phone         = document.getElementById('eu_phone').value.trim();
             const new_password  = document.getElementById('eu_new_password').value;
+            const fileInput     = document.getElementById('eu_avatar_file');
+            const avatarFile    = (fileInput && fileInput.files && fileInput.files[0]) ? fileInput.files[0] : null;
 
             if (!fullname || !position || !department_id) {
                 Swal.showValidationMessage('กรุณากรอกชื่อ-นามสกุล ตำแหน่ง และเลือกแผนกให้ครบ');
@@ -675,15 +743,24 @@ function editUser(u) {
                 Swal.showValidationMessage('เลขบัตรประชาชนต้องมี 13 หลัก');
                 return false;
             }
-            return { fullname, position, department_id, cid: cidDigits, phone, new_password };
+            return { fullname, position, department_id, cid: cidDigits, phone, new_password, avatarFile, remove_avatar: removeAvatarFlag ? '1' : '0' };
         }
     }).then((result) => {
         if (result.isConfirmed && result.value) {
-            const body = new URLSearchParams();
-            body.append('action', 'update_profile');
-            body.append('user_id', u.id);
-            Object.entries(result.value).forEach(([k, v]) => body.append(k, v));
-            postUserAction(body);
+            const fd = new FormData();
+            fd.append('action', 'update_profile');
+            fd.append('user_id', u.id);
+            fd.append('fullname', result.value.fullname);
+            fd.append('position', result.value.position);
+            fd.append('department_id', result.value.department_id);
+            fd.append('cid', result.value.cid);
+            fd.append('phone', result.value.phone);
+            fd.append('new_password', result.value.new_password);
+            fd.append('remove_avatar', result.value.remove_avatar);
+            if (result.value.avatarFile) {
+                fd.append('avatar', result.value.avatarFile);
+            }
+            postUserAction(fd);
         }
     });
 }
