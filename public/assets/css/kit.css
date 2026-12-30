@@ -188,9 +188,16 @@ input::-ms-clear {
 
 .fl-side.fl-side-mini {
   width: 72px;
+  overflow-x: hidden;
+}
+
+.fl-side.fl-side-mini nav {
+  overflow-x: hidden !important;
 }
 
 .fl-side.fl-side-mini .fl-side-text,
+.fl-side.fl-side-mini .pm-nav-toggle > span,
+.fl-side.fl-side-mini .pm-nav-item-top > span,
 .fl-side.fl-side-mini .pm-nav-chevron,
 .fl-side.fl-side-mini .pm-nav-children,
 .fl-side.fl-side-mini .fl-side-profile-info {
@@ -202,6 +209,19 @@ input::-ms-clear {
   justify-content: center;
   padding-left: 0;
   padding-right: 0;
+  gap: 0;
+}
+
+.fl-side.fl-side-mini .fl-side-collapse-bar {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.fl-side.fl-side-mini .fl-side-profile-card {
+  justify-content: center;
+  padding: 6px 0;
+  gap: 0;
 }
 
 @media (max-width: 1023px) {

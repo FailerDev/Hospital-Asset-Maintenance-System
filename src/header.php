@@ -500,7 +500,7 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
     <div class="fl-shell">
         <aside id="appSidebar" class="sidebar fl-side no-print" aria-label="เมนูระบบ">
             <!-- Collapse control (desktop) -->
-            <div class="hidden lg:flex items-center justify-end px-3 pt-2.5 pb-1">
+            <div class="hidden lg:flex items-center justify-end px-3 pt-2.5 pb-1 fl-side-collapse-bar">
                 <button id="sidebarCollapseBtn" type="button" class="fl-iconbtn" style="width: 30px; height: 30px; font-size: 12px;" title="ย่อ/ขยายเมนู" aria-label="ย่อ/ขยายเมนู">
                     <i class="fa-solid fa-chevron-left" id="sidebarCollapseIcon"></i>
                 </button>
@@ -589,8 +589,8 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
             </nav>
 
             <!-- Sidebar Footer Profile -->
-            <div class="border-t fl-bd p-2.5">
-                <div class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl" style="background: var(--sunken);">
+            <div class="border-t fl-bd p-2.5 fl-side-footer">
+                <a href="profile" class="flex items-center gap-2.5 px-2 py-1.5 rounded-xl fl-side-profile-card" style="background: var(--sunken);" title="<?php echo htmlspecialchars($_SESSION['fullname'] ?? 'โปรไฟล์ผู้ใช้', ENT_QUOTES, 'UTF-8'); ?>">
                     <?php if ($__hdrAvatarUrl !== ''): ?>
                     <img src="<?php echo htmlspecialchars($__hdrAvatarUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="w-8 h-8 rounded-full object-cover flex-shrink-0">
                     <?php else: ?>
@@ -605,7 +605,7 @@ function navItem($href, $page, $current, $icon, $label, $extraCls = '') {
                             <?php echo $isAdmin ? 'ผู้ดูแลระบบ' : ($isEditor ? 'ผู้จัดการข้อมูล' : 'ผู้ใช้งาน'); ?>
                         </p>
                     </div>
-                </div>
+                </a>
                 <button id="pwaInstallBtn" type="button" style="display:none" class="cc-btn cc-btn-ghost cc-btn-sm w-full mt-2 fl-side-text">
                     <i class="fa-solid fa-download"></i>ติดตั้งแอป
                 </button>
