@@ -242,8 +242,7 @@ input::-ms-clear {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
   }
   #scrollBtn {
-    bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
-    right: 16px !important;
+    display: none !important;
   }
 }
 
