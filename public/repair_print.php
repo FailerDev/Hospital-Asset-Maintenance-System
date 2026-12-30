@@ -163,16 +163,23 @@ $fontsVer  = file_exists(__DIR__ . '/assets/css/fonts.css') ? filemtime(__DIR__ 
         }
         .check-box {
             display: inline-block;
+            position: relative;
             width: 14px; height: 14px;
             border: 1.5px solid #000;
             vertical-align: -3px;
             margin: 0 4px 0 6px;
-            text-align: center;
-            line-height: 11px;
-            font-size: 13px;
-            font-weight: 700;
         }
-        .check-box.checked::after { content: "✓"; }
+        .check-box.checked::after {
+            content: "";
+            position: absolute;
+            left: 3px;
+            top: 0px;
+            width: 4px;
+            height: 8px;
+            border: solid #000;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
         table.form-table {
             border-collapse: collapse;
             width: 100%;

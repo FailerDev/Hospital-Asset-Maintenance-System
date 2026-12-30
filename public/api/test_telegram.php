@@ -44,9 +44,9 @@ try {
     }
     
     // สร้างข้อความทดสอบ
-    $message = "🔔 ทดสอบการแจ้งเตือนจากระบบจัดการครุภัณฑ์\n\n";
+    $message = "[แจ้งเตือน] ทดสอบการแจ้งเตือนจากระบบจัดการครุภัณฑ์\n\n";
     $message .= "เวลาทดสอบ: " . date('d/m/Y H:i:s') . "\n\n";
-    $message .= "✅ การตั้งค่า Telegram ทำงานปกติ";
+    $message .= "[OK] การตั้งค่า Telegram ทำงานปกติ";
     
     // ส่งผ่าน Telegram API
     $url = "https://api.telegram.org/bot{$botToken}/sendMessage";
