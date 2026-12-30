@@ -34,7 +34,9 @@ if ($__publicDir && $__scriptDir && str_starts_with($__scriptDir, $__publicDir))
 
 $isAdmin   = function_exists('isAdmin')   ? isAdmin()   : false;
 $isEditor  = function_exists('isEditor')  ? isEditor()  : false;
-$canManage = function_exists('canManage') ? canManage() : $isAdmin;
+if (!isset($canManage)) {
+    $canManage = function_exists('canManage') ? canManage() : $isAdmin;
+}
 
 // Logo cache-bust
 if (!function_exists('getSystemLogoMeta')) {

@@ -365,10 +365,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // ---------------------------------------------------------------------------
 // GET: โหลดตัวกรองและรายการวัสดุตามบริบทคลัง
 // ---------------------------------------------------------------------------
-$categories    = masterList('material_categories', true);
+$allCategories = masterList('material_categories', true);
+$categories    = $allCategories;
+if ($selectedWhId !== null && $selectedWhId > 0) {
+    $wcStmt = $pdo->prepare("SELECT category_id FROM warehouse_categories WHERE warehouse_id = ?");
+    $wcStmt->execute([(int)$selectedWhId]);
+    $mappedCatIds = array_map('intval', $wcStmt->fetchAll(PDO::FETCH_COLUMN));
+    if (!empty($mappedCatIds)) {
+        $mappedLookup = array_flip($mappedCatIds);
+        $filteredCats = array_values(array_filter($allCategories, fn($c) => isset($mappedLookup[(int)$c['id']])));
+        if (!empty($filteredCats)) {
+            $categories = $filteredCats;
+        }
+    }
+} elseif (!$isGlobalWh && !empty($allowedViewWarehouses)) {
+    $whIds = array_values(array_filter(array_map(fn($w) => (int)($w['id'] ?? 0), $allowedViewWarehouses)));
+    if (!empty($whIds)) {
+        $in = implode(',', array_fill(0, count($whIds), '?'));
+        $wcStmt = $pdo->prepare("SELECT DISTINCT category_id FROM warehouse_categories WHERE warehouse_id IN ({$in})");
+        $wcStmt->execute($whIds);
+        $mappedCatIds = array_map('intval', $wcStmt->fetchAll(PDO::FETCH_COLUMN));
+        if (!empty($mappedCatIds)) {
+            $mappedLookup = array_flip($mappedCatIds);
+            $filteredCats = array_values(array_filter($allCategories, fn($c) => isset($mappedLookup[(int)$c['id']])));
+            if (!empty($filteredCats)) {
+                $categories = $filteredCats;
+            }
+        }
+    }
+}
 $units         = masterList('units', true);
 $allWarehouses = warehouseList(['active_only' => true]);
-$categoryMap   = array_column($categories, 'name_th', 'id');
+$categoryMap   = array_column($allCategories, 'name_th', 'id');
 $unitMap       = array_column($units, 'name_th', 'id');
 $whNameMap     = array_column($allWarehouses, 'name_th', 'id');
 
