@@ -9,7 +9,7 @@
 
 | รายการ | ค่า |
 | --- | --- |
-| เวอร์ชันปัจจุบัน | **20261230-1** |
+| เวอร์ชันปัจจุบัน | **20261230-2** |
 | วันที่ออกเวอร์ชัน | 2026-12-30 |
 | แหล่งความจริงของเวอร์ชัน | ไฟล์ `VERSION` ที่ราก project (บรรทัดเดียว) |
 | ฟังก์ชันอ่านเวอร์ชัน | `appVersion()` ใน `src/functions.php` |
@@ -69,6 +69,14 @@
 ---
 
 ## 3. ประวัติการพัฒนาแยกตามเวอร์ชัน (Changelog)
+
+### [20261230-2] - 2026-12-30
+
+แก้ไขบั๊กสิทธิ์ `$canManage` ทับซ้อนใน `header.php`, กรองหมวดวัสดุตามคลังจริง, แก้ Dropdown ทับปุ่มใน SweetAlert2, คอมไพล์ `tailwind.min.css` ใหม่ และผ่านชุดทดสอบ `verify_all.php` ครบ 54/54 ชุด
+
+- **แก้สิทธิ์ `$canManage` และกรองหมวดวัสดุรายคลัง (`src/header.php`, `public/pm/inventory/materials.php`)**: ป้องกัน `header.php` เขียนทับ `$canManage` ที่คำนวณจากสิทธิ์รายคลัง (คืนปุ่ม `+ เพิ่มวัสดุใหม่` และการแก้ไขให้ `store_officer` และอีก 7 หน้า) พร้อมกรอง Dropdown หมวดวัสดุตามตาราง `warehouse_categories` ของคลังที่เลือก
+- **แก้ UI & คอมไพล์ Tailwind (`public/assets/css/kit.css`, `public/assets/css/tailwind.min.css`)**: ยก `.swal2-html-container` เหนือ `.swal2-actions` ไม่ให้ปุ่มยกเลิกทับ Dropdown เลือกแผนก และคอมไพล์ `tailwind.min.css` ใหม่ให้ครบ `lg:block` / `lg:inline-flex`
+- **ความสมบูรณ์ของตัวติดตั้งและมาตรฐานปลอด Emoji (`DB/install.sql`, `tools/verify_phase0.php`, `tools/verify_schema_phase0.php`, `public/repair_print.php`, `public/api/test_telegram.php`)**: เพิ่ม `DROP TABLE IF EXISTS user_permissions`, ซิงก์จำนวน Seed RBAC (38 สิทธิ์ / 142 role_permissions / 86 page_permissions), และลบสัญลักษณ์ Unicode 3 จุดสุดท้ายจนปลอด Emoji 100% ทั้ง 165 ไฟล์ (`verify_all.php` ผ่าน 54/54 ชุด)
 
 ### [20261230-1] - 2026-12-30
 
