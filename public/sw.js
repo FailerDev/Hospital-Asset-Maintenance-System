@@ -8,7 +8,7 @@
 //   - Authenticated pages: ไม่ cache (อ่อนไหวต่อ session)
 // =============================================================================
 
-const CACHE_VERSION = 'knhre-v2';
+const CACHE_VERSION = 'knhre-v3';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -16,6 +16,7 @@ const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const PRECACHE_URLS = [
     'offline.html',
     'manifest.json',
+    'assets/img/pwa-192.png',
     'assets/img/logo.png',
 ];
 
@@ -61,8 +62,14 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Static assets → cache-first
-    if (/\.(css|js|png|jpg|jpeg|webp|svg|ico|woff2?|ttf)$/i.test(url.pathname)) {
+    // CSS/JS → network-first (เพื่อให้มือถือได้รับอัปเดต UI ทันทีไม่ค้างแคชเก่า)
+    if (/\.(css|js)$/i.test(url.pathname)) {
+        event.respondWith(networkFirstAsset(req));
+        return;
+    }
+
+    // Images / Fonts → cache-first
+    if (/\.(png|jpg|jpeg|webp|svg|ico|woff2?|ttf)$/i.test(url.pathname)) {
         event.respondWith(cacheFirst(req));
         return;
     }
@@ -73,6 +80,21 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 });
+
+async function networkFirstAsset(req) {
+    try {
+        const res = await fetch(req);
+        if (res && res.status === 200) {
+            const cache = await caches.open(RUNTIME_CACHE);
+            cache.put(req, res.clone());
+        }
+        return res;
+    } catch (e) {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        return new Response('', { status: 504 });
+    }
+}
 
 async function cacheFirst(req) {
     const cached = await caches.match(req);
