@@ -1,6 +1,135 @@
         </main>
     </div>
 
+    <?php
+    // =========================================================================
+    // Mobile Curved-Notch Bottom Navigation Bar + Floating Center (+) FAB
+    // =========================================================================
+    $__mobCurPage = isset($current_page) ? (string)$current_page : basename((string)($_SERVER['PHP_SELF'] ?? ''), '.php');
+    $__mobIsMgr   = (function_exists('canManageRepairs') && canManageRepairs()) || (function_exists('can') && can('repair.repair.manage'));
+    $__mobRepHref = $__mobIsMgr ? 'repair_list' : 'my_repairs';
+    $__mobRepAct  = in_array($__mobCurPage, ['repair_list', 'my_repairs', 'repair', 'dashboard', 'repair_cost_report', 'pm_schedule', 'repair_locations'], true);
+    $__mobHomeAct = ($__mobCurPage === 'index' && (!isset($__depth) || (int)$__depth === 0));
+    $__mobProfAct = ($__mobCurPage === 'profile');
+    $__mobAvUrl   = function_exists('userAvatarUrl')
+        ? userAvatarUrl(function_exists('currentSessionAvatarPath') ? currentSessionAvatarPath() : ($_SESSION['avatar_path'] ?? ''))
+        : '';
+    $__mobCanReq  = function_exists('can') && (can('inventory.requisition.create') || can('inventory.material.view'));
+    $__mobCanAst  = function_exists('can') && (can('asset.asset.create') || can('asset.asset.manage'));
+    ?>
+    <div id="flMobFabBackdrop" class="fl-mob-fab-backdrop no-print" aria-hidden="true"></div>
+    <div id="flMobFabSheet" class="fl-mob-fab-sheet no-print" role="dialog" aria-label="ทางลัดสร้างรายการใหม่" aria-hidden="true">
+        <div class="fl-mob-fab-sheet-title">ทางลัดดำเนินการด่วน</div>
+        <div class="fl-mob-fab-grid">
+            <a href="repair" class="fl-mob-fab-action">
+                <span class="fl-mob-fab-action-ic"><i class="fa-solid fa-screwdriver-wrench"></i></span>
+                <span>แจ้งซ่อมใหม่</span>
+            </a>
+            <a href="asset_list" class="fl-mob-fab-action">
+                <span class="fl-mob-fab-action-ic"><i class="fa-solid fa-qrcode"></i></span>
+                <span>ทะเบียนครุภัณฑ์</span>
+            </a>
+            <?php if ($__mobCanReq): ?>
+            <a href="pm/inventory/requisition" class="fl-mob-fab-action">
+                <span class="fl-mob-fab-action-ic"><i class="fa-solid fa-cart-flatbed"></i></span>
+                <span>ขอเบิกวัสดุ</span>
+            </a>
+            <?php endif; ?>
+            <?php if ($__mobCanAst): ?>
+            <a href="asset_form" class="fl-mob-fab-action">
+                <span class="fl-mob-fab-action-ic"><i class="fa-solid fa-circle-plus"></i></span>
+                <span>เพิ่มครุภัณฑ์</span>
+            </a>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <nav class="fl-mob-dock no-print" aria-label="เมนูหลักมือถือ">
+        <div class="fl-mob-dock-bg" aria-hidden="true">
+            <div class="fl-mob-dock-wing fl-mob-dock-wing-l"></div>
+            <div class="fl-mob-dock-notch">
+                <svg viewBox="0 0 104 68" preserveAspectRatio="none" focusable="false">
+                    <path d="M0,0 C18,0 20,38 52,38 C84,38 86,0 104,0 L104,68 L0,68 Z" fill="var(--surface)"></path>
+                    <path d="M0,0.5 C18,0.5 20,38.5 52,38.5 C84,38.5 86,0.5 104,0.5" fill="none" stroke="var(--border)" stroke-width="1"></path>
+                </svg>
+                <div class="fl-mob-dock-notch-fill"></div>
+            </div>
+            <div class="fl-mob-dock-wing fl-mob-dock-wing-r"></div>
+        </div>
+
+        <div class="fl-mob-dock-bar">
+            <a href="index" class="fl-mob-dock-item<?php echo $__mobHomeAct ? ' is-active' : ''; ?>">
+                <i class="fa-solid fa-house"></i>
+                <span>หน้าหลัก</span>
+            </a>
+            <button type="button" id="flMobSearchTrigger" class="fl-mob-dock-item">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <span>ค้นหา</span>
+            </button>
+            <div class="fl-mob-fab-wrap">
+                <button type="button" id="flMobFabBtn" class="fl-mob-fab" aria-label="สร้างรายการใหม่" aria-expanded="false" aria-controls="flMobFabSheet">
+                    <i class="fa-solid fa-plus"></i>
+                </button>
+            </div>
+            <a href="<?php echo htmlspecialchars($__mobRepHref, ENT_QUOTES, 'UTF-8'); ?>" class="fl-mob-dock-item<?php echo $__mobRepAct ? ' is-active' : ''; ?>">
+                <i class="fa-solid fa-screwdriver-wrench"></i>
+                <span>งานซ่อม</span>
+            </a>
+            <a href="profile" class="fl-mob-dock-item<?php echo $__mobProfAct ? ' is-active' : ''; ?>">
+                <?php if ($__mobAvUrl !== ''): ?>
+                <img src="<?php echo htmlspecialchars($__mobAvUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" class="fl-mob-dock-avatar">
+                <?php else: ?>
+                <i class="fa-regular fa-circle-user"></i>
+                <?php endif; ?>
+                <span>โปรไฟล์</span>
+            </a>
+        </div>
+    </nav>
+
+    <script>
+        (function () {
+            const fabBtn   = document.getElementById('flMobFabBtn');
+            const fabSheet = document.getElementById('flMobFabSheet');
+            const backdrop = document.getElementById('flMobFabBackdrop');
+            const srchBtn  = document.getElementById('flMobSearchTrigger');
+
+            function setFabOpen(open) {
+                if (!fabBtn || !fabSheet || !backdrop) return;
+                fabBtn.classList.toggle('is-open', open);
+                fabBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                fabSheet.classList.toggle('is-open', open);
+                fabSheet.setAttribute('aria-hidden', open ? 'false' : 'true');
+                backdrop.classList.toggle('is-open', open);
+                backdrop.setAttribute('aria-hidden', open ? 'false' : 'true');
+            }
+
+            if (fabBtn) {
+                fabBtn.addEventListener('click', function () {
+                    setFabOpen(!fabBtn.classList.contains('is-open'));
+                });
+            }
+            if (backdrop) {
+                backdrop.addEventListener('click', function () { setFabOpen(false); });
+            }
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && fabBtn && fabBtn.classList.contains('is-open')) {
+                    setFabOpen(false);
+                }
+            });
+            if (srchBtn) {
+                srchBtn.addEventListener('click', function () {
+                    setFabOpen(false);
+                    const desktopSearchBtn = document.getElementById('globalSearchBtn') || document.getElementById('openSearchBtn');
+                    if (desktopSearchBtn) {
+                        desktopSearchBtn.click();
+                    } else {
+                        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+                    }
+                });
+            }
+        })();
+    </script>
+
     <script>
         // Global SweetAlert2 defaults — matched to FL-CLAIM Design System
         if (typeof Swal !== 'undefined') {
